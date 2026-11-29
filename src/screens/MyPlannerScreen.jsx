@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import CommitmentSheet from '../components/CommitmentSheet'
 import MoveSheet from '../components/MoveSheet'
+import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
 import TaskDetailSheet from '../components/TaskDetailSheet'
 import { DAY_NAMES, formatDue, formatMinutes, formatTimeRange, WEEK_ORDER } from '../utils/dates'
 import {
@@ -13,31 +14,36 @@ import {
 } from '../utils/taskModel'
 
 /**
- * My Planner Screen (WBS 1.3.2 & 1.3.3).
+ * My Planner Screen (WBS 1.3.2, 1.3.3 & 2.1.2).
  * - Two clean sub-views: "Tasks by Course" and "Weekly Schedule" (Recurring Commitments).
- * - Tasks grouped by `course_or_subject` (defaulting to "General"); tapping opens `TaskDetailSheet`
- *   with Endowed Progress subtask breakdown ("Plan captured" pre-checked as Step 1).
- * - Weekly Schedule lets users add, edit, toggle active, and delete repeating classes/shifts/org meetings.
+ * - Respects `initialSubView` ('schedule' when Default Landing View is Calendar).
+ * - Single-record Push-to-Share: displays multi-cue visibility pill on tasks and inside `TaskDetailSheet`.
  * - Implements all 5 mandatory UI states (Empty, Loading skeleton, Offline, Error, Success/Undo).
  */
 export default function MyPlannerScreen({
+  initialSubView = 'courses',
   status,
   errorMessage,
   isOnline,
   tasks,
   subtasks,
   commitments,
+  spaces = [],
   defaultVisibility = 'busy_only',
   onRetry,
   onAddTask,
+  onOpenSpacesSettings,
   taskActions,
   subtaskActions,
   commitmentActions,
 }) {
-  const [subView, setSubView] = useState('courses') // 'courses' | 'schedule'
+  const [subView, setSubView] = useState(
+    initialSubView === 'schedule' ? 'schedule' : 'courses',
+  )
   const [selectedTaskId, setSelectedTaskId] = useState(null)
   const [moveTargetId, setMoveTargetId] = useState(null)
-  const [commitmentModal, setCommitmentModal] = useState(null) // null | { mode: 'add' } | { mode: 'edit', item }
+  const [shareTargetId, setShareTargetId] = useState(null)
+  const [commitmentModal, setCommitmentModal] = useState(null)
 
   const now = useMemo(() => new Date(), [])
   const courseGroups = useMemo(() => groupTasksByCourse(tasks), [tasks])
@@ -66,6 +72,7 @@ export default function MyPlannerScreen({
     [selectedTask, subtasks],
   )
   const moveTarget = moveTargetId ? tasks.find((t) => t.id === moveTargetId) : null
+  const shareTarget = shareTargetId ? tasks.find((t) => t.id === shareTargetId) : null
 
   const activeCommitmentCount = commitments.filter((c) => c.isActive).length
 
@@ -259,6 +266,16 @@ export default function MyPlannerScreen({
                           )}
                         </button>
 
+                        {/* Sibling visibility row (avoids nesting <button> inside .task-open-btn) */}
+                        <div className="planner-share-row">
+                          <ShareVisibilityPill
+                            visibility={task.visibility}
+                            sharedSpaceId={task.sharedSpaceId}
+                            spaces={spaces}
+                            onClick={() => setShareTargetId(task.id)}
+                          />
+                        </div>
+
                         <div className="task-actions">
                           <button
                             type="button"
@@ -412,12 +429,15 @@ export default function MyPlannerScreen({
         <TaskDetailSheet
           task={selectedTask}
           subtasks={selectedTaskSubtasks}
+          spaces={spaces}
           onClose={() => setSelectedTaskId(null)}
           onSaveTask={taskActions.edit}
+          onUpdateShare={taskActions.updateShare}
           onDropTask={taskActions.drop}
           onAddSubtask={subtaskActions.add}
           onToggleSubtask={subtaskActions.toggle}
           onDeleteSubtask={subtaskActions.remove}
+          onOpenSpacesSettings={onOpenSpacesSettings}
         />
       )}
 
@@ -426,6 +446,18 @@ export default function MyPlannerScreen({
           task={moveTarget}
           onClose={() => setMoveTargetId(null)}
           onMove={(choice) => taskActions.move(moveTarget.id, choice)}
+        />
+      )}
+
+      {shareTarget && (
+        <ShareVisibilitySheet
+          taskTitle={shareTarget.title}
+          visibility={shareTarget.visibility}
+          sharedSpaceId={shareTarget.sharedSpaceId}
+          spaces={spaces}
+          onClose={() => setShareTargetId(null)}
+          onSelect={(choice) => taskActions.updateShare(shareTarget.id, choice)}
+          onOpenSpacesSettings={onOpenSpacesSettings}
         />
       )}
 

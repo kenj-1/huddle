@@ -1592,3 +1592,497 @@ textarea.text-input {
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
+
+/* =========================================================================
+   Phase 2A — Mutation Queue Pill, Shared Spaces & Single-Record Push-to-Share
+   ========================================================================= */
+
+/* ---------- Subtle non-blocking mutation queue pill (WBS 3.1.3) ---------- */
+.queue-pill-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) 0;
+  animation: huddle-fade-in var(--dur-base) var(--ease-out);
+}
+
+.queue-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--notice-info-bg);
+  color: var(--notice-info-fg);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+}
+
+/* ---------- Segmented count badge ---------- */
+.segmented-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-primary-text);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+/* ---------- Horizontal scrollable Space selector strip ---------- */
+.space-strip {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.space-selector-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  max-width: 260px;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.space-selector-pill:active {
+  transform: scale(0.97);
+}
+
+.space-selector-pill.is-active {
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+  color: var(--color-primary-text);
+}
+
+.space-selector-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Invite Code Box & Input ---------- */
+.invite-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  padding: var(--space-3);
+  border: 1.5px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  text-align: center;
+}
+
+.invite-code-display {
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
+  color: var(--color-text);
+}
+
+.invite-code-revoked {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.invite-code-input {
+  text-align: center;
+  text-transform: uppercase;
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  min-height: 56px;
+}
+
+.invite-admin-box {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+/* ---------- Member Cap Stepper & Vibe Preset Banner ---------- */
+.stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.stepper-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+}
+
+.stepper-btn {
+  width: var(--touch-min);
+  height: var(--touch-min);
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 1.3rem;
+  font-weight: 750;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.stepper-btn:active {
+  transform: scale(0.92);
+}
+
+.stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.stepper-value {
+  min-width: 38px;
+  text-align: center;
+  font-weight: 800;
+  font-size: var(--font-size-lg);
+}
+
+.vibe-preset-banner {
+  width: 100%;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.vibe-preset-banner:active {
+  transform: scale(0.98);
+}
+
+.vibe-preset-banner[aria-pressed='true'] {
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+
+.vibe-preset-emoji {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  font-size: 1.45rem;
+}
+
+.vibe-preset-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ---------- Member Roster ---------- */
+.roster-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.roster-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.roster-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.roster-emoji {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 1.3rem;
+}
+
+.roster-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.roster-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.roster-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border);
+}
+
+/* ---------- Visually separated Danger Zone ---------- */
+.accordion-danger {
+  margin-top: var(--space-2);
+  border-color: var(--danger-fg);
+  border-style: dashed;
+}
+
+.accordion-danger .accordion-title {
+  color: var(--danger-fg);
+}
+
+.btn-danger-outline {
+  background: var(--danger-soft-bg);
+  color: var(--danger-fg);
+  border-color: var(--danger-fg);
+}
+
+/* ---------- Single-Record Visibility Pill & Sheet (WBS 2.1.2) ---------- */
+.badge-row-align {
+  align-items: center;
+}
+
+.share-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.share-pill:active {
+  transform: scale(0.96);
+}
+
+.share-pill-private {
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.share-pill-busy {
+  background: var(--badge-started-bg);
+  color: var(--badge-started-fg);
+  border-color: currentColor;
+}
+
+.share-pill-details {
+  background: var(--badge-confirmed-bg);
+  color: var(--badge-confirmed-fg);
+  border-color: currentColor;
+}
+
+.share-pill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 210px;
+}
+
+.share-pill-caret {
+  font-size: 0.78rem;
+  opacity: 0.8;
+}
+
+.qa-quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.detail-share-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.planner-share-row {
+  display: flex;
+  align-items: center;
+  margin-top: var(--space-2);
+}
+
+.space-chip-pick {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  max-width: 240px;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.space-chip-pick:active {
+  transform: scale(0.97);
+}
+
+.space-chip-pick.is-selected {
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+
+.space-chip-pick-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.space-chip-pick-name {
+  font-size: var(--font-size-sm);
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-chip-pick-meta {
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+}
+
+.share-mode-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.share-mode-card {
+  width: 100%;
+  min-height: 68px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.share-mode-card:active {
+  transform: scale(0.98);
+}
+
+.share-mode-card:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.share-mode-card.is-selected {
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+
+.share-mode-icon {
+  flex: none;
+  font-size: 1.35rem;
+  line-height: 1.2;
+}
+
+.share-mode-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.share-mode-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.share-mode-title {
+  font-weight: 750;
+}
+
+.share-mode-hint {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
