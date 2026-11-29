@@ -87,6 +87,8 @@
   --notice-info-fg: #1f4e8c;
   --notice-warn-bg: #fdf1d8;
   --notice-warn-fg: #7a4f00;
+  --danger-soft-bg: #fdf2ef;
+  --danger-fg: #8a2c17; /* 7.4:1 — reserved for separated Danger Zone / Revoke controls only */
 }
 
 /* ---------- Theme: Night ---------- */
@@ -122,6 +124,8 @@
   --notice-info-fg: #a9c8f0;
   --notice-warn-bg: #3a2f17;
   --notice-warn-fg: #f2c46b;
+  --danger-soft-bg: #351c17;
+  --danger-fg: #ffb4a1; /* 8.9:1 on danger-soft-bg */
 }
 
 /* ---------- Scale, layout, density, motion ---------- */

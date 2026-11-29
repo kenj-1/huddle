@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef } from 'react'
 
+function readStack(state) {
+  if (Array.isArray(state?.huddleStack)) return state.huddleStack
+  if (state?.huddleOverlay) return [state.huddleOverlay]
+  return []
+}
+
 /**
- * Hooks an overlay into browser history so the Android Back gesture closes it.
- * - On open: pushes one history entry tagged with `key` (skipped if already on top — StrictMode-safe).
- * - Back gesture / browser back: popstate removes the entry → onClose().
- * - UI close (✕, backdrop, save): call the returned `requestClose`, which pops our entry
- *   via history.back() so the stack stays clean; popstate then runs onClose().
+ * Hooks an overlay into browser history so the Android Back gesture closes overlays in LIFO order.
+ * - Supports nested overlays (e.g. Settings → Join Space → Sign In, or Planner → Task Detail → Share Sheet)
+ *   by maintaining `huddleStack` in `history.state` (StrictMode-safe).
+ * - Back gesture / browser Back: `popstate` removes the top entry → only overlays no longer in `huddleStack` close.
+ * - UI close (✕, backdrop, confirm): `requestClose` pops the top history entry via `history.back()` when on top.
  */
 export function useBackToClose(open, onClose, key) {
   const onCloseRef = useRef(onClose)
@@ -15,24 +21,34 @@ export function useBackToClose(open, onClose, key) {
 
   useEffect(() => {
     if (!open) return undefined
-    if (window.history.state?.huddleOverlay !== key) {
-      window.history.pushState({ ...(window.history.state ?? {}), huddleOverlay: key }, '')
+    const currentStack = readStack(window.history.state)
+    if (!currentStack.includes(key)) {
+      const nextStack = [...currentStack, key]
+      window.history.pushState(
+        { ...(window.history.state ?? {}), huddleOverlay: key, huddleStack: nextStack },
+        '',
+      )
     }
     const handlePopState = () => {
-      if (window.history.state?.huddleOverlay !== key) onCloseRef.current()
+      const activeStack = readStack(window.history.state)
+      if (!activeStack.includes(key)) onCloseRef.current()
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [open, key])
 
   return useCallback(() => {
-    if (window.history.state?.huddleOverlay === key) window.history.back()
-    else onCloseRef.current()
+    const activeStack = readStack(window.history.state)
+    if (activeStack[activeStack.length - 1] === key) {
+      window.history.back()
+    } else {
+      onCloseRef.current()
+    }
   }, [key])
 }
 
-/** Escape-to-close, body scroll lock, initial focus, and focus restore for modal sheets. */
-export function useOverlayBehavior(requestClose, initialFocusRef) {
+/** Escape-to-close (topmost sheet only), body scroll lock, initial focus, and focus restore for modal sheets. */
+export function useOverlayBehavior(requestClose, initialFocusRef, key) {
   const closeRef = useRef(requestClose)
   useEffect(() => {
     closeRef.current = requestClose
@@ -47,7 +63,10 @@ export function useOverlayBehavior(requestClose, initialFocusRef) {
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') {
+        const stack = readStack(window.history.state)
+        if (key && stack.length > 0 && stack[stack.length - 1] !== key) return
         event.preventDefault()
+        event.stopPropagation()
         closeRef.current()
       }
     }
@@ -57,5 +76,5 @@ export function useOverlayBehavior(requestClose, initialFocusRef) {
       body.style.overflow = previousOverflow
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus({ preventScroll: true })
     }
-  }, [initialFocusRef])
+  }, [initialFocusRef, key])
 }

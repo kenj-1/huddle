@@ -19,7 +19,7 @@ export default function AuthSheet({ initialMode = 'signin', onClose, onAuthentic
   const emailRef = useRef(null)
 
   const requestClose = useBackToClose(true, onClose, 'auth-sheet')
-  useOverlayBehavior(requestClose, emailRef)
+  useOverlayBehavior(requestClose, emailRef, 'auth-sheet')
 
   const cloudReady = isNeonConfigured()
 

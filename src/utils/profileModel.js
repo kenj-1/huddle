@@ -50,6 +50,12 @@ export const VISIBILITY_OPTIONS = [
   { id: 'details', label: 'Details', icon: '👁', hint: 'Shares title & time in linked Spaces' },
 ]
 
+/** WBS 1.1.3 — which screen Huddle opens on. `today` is the zero-ceremony smart default. */
+export const LANDING_VIEW_OPTIONS = [
+  { id: 'today', label: 'Today', icon: '☀️', hint: 'Opens on your Suggested Next Action (Smart Default).' },
+  { id: 'calendar', label: 'Calendar', icon: '🗓️', hint: 'Opens on My Planner’s Weekly Schedule.' },
+]
+
 /** 1-tap Vibe Plate presets updating theme, layout density, and roughness together. */
 export const VIBE_PRESETS = [
   {
@@ -106,6 +112,11 @@ export const DEFAULT_PROFILE = {
   quietHoursEnabled: true,
   quietHoursStart: '22:00',
   quietHoursEnd: '08:00',
+  defaultLandingView: 'today',
+}
+
+function validLandingView(value) {
+  return value === 'calendar' ? 'calendar' : 'today'
 }
 
 function clampRoughness(value) {
@@ -169,6 +180,7 @@ export function normalizeProfile(raw = {}) {
       raw.quietHoursEnd ?? raw.quiet_hours_end,
       DEFAULT_PROFILE.quietHoursEnd,
     ),
+    defaultLandingView: validLandingView(raw.defaultLandingView ?? raw.default_landing_view),
   }
 }
 
@@ -192,6 +204,7 @@ export function toRemoteProfileRow(profile) {
     quiet_hours_enabled: clean.quietHoursEnabled,
     quiet_hours_start: clean.quietHoursStart,
     quiet_hours_end: clean.quietHoursEnd,
+    default_landing_view: clean.defaultLandingView,
     updated_at: new Date().toISOString(),
   }
 }

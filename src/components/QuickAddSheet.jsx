@@ -1,9 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatDue } from '../utils/dates'
 import { parseQuickAdd } from '../utils/parseQuickAdd'
+import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
-import { DEFAULT_ESTIMATE_MINUTES, DEFAULT_VISIBILITY } from '../utils/taskModel'
+import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
 
 const DURATION_OPTIONS = [15, 25, 45, 60, 90]
 
@@ -13,6 +15,8 @@ function buildEmptyDraft(defaultMinutes = DEFAULT_ESTIMATE_MINUTES) {
     course: '',
     estimatedMinutes: defaultMinutes,
     certainty: 'confirmed',
+    visibility: 'private',
+    sharedSpaceId: null,
     ignoredDates: [],
     detailsOpen: false,
   }
@@ -22,21 +26,32 @@ function loadDraft(defaultMinutes) {
   const base = buildEmptyDraft(defaultMinutes)
   const saved = readJSON(STORAGE_KEYS.quickAddDraft, null)
   if (!saved || typeof saved !== 'object') return base
+  const share = normalizeShare({
+    visibility: saved.visibility,
+    sharedSpaceId: saved.sharedSpaceId,
+  })
   return {
     ...base,
     ...saved,
     text: typeof saved.text === 'string' ? saved.text : '',
     course: typeof saved.course === 'string' ? saved.course : '',
+    visibility: share.visibility,
+    sharedSpaceId: share.sharedSpaceId,
     ignoredDates: Array.isArray(saved.ignoredDates) ? saved.ignoredDates : [],
   }
 }
 
 function hasDraftContent(draft) {
-  return Boolean(draft.text.trim() || draft.course.trim())
+  return Boolean(
+    draft.text.trim() ||
+      draft.course.trim() ||
+      (draft.visibility !== 'private' && draft.sharedSpaceId),
+  )
 }
 
 /**
  * Jakob's Law capture: one chat-like input, title is the ONLY required field.
+ * - Defaults to `🔒 Private` with a compact 1-tap visibility pill right below the input bar (WBS 2.1.2).
  * - Live chrono-node date chip (dismissible; dismissed phrases are remembered in the draft).
  * - Optional details: course/subject, duration, Maybe/Confirmed.
  * - Draft auto-saved to localStorage on every change.
@@ -44,19 +59,34 @@ function hasDraftContent(draft) {
  */
 export default function QuickAddSheet({
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
-  defaultVisibility = DEFAULT_VISIBILITY,
+  spaces = [],
   onClose,
   onSave,
+  onOpenSpacesSettings,
 }) {
   const [initialDraft] = useState(() => loadDraft(defaultMinutes))
   const [draft, setDraft] = useState(initialDraft)
+  const [shareSheetOpen, setShareSheetOpen] = useState(false)
+
   const inputRef = useRef(null)
   const titleId = useId()
   const detailsId = useId()
   const hintId = useId()
 
-  const requestClose = useBackToClose(true, onClose, 'quick-add')
-  useOverlayBehavior(requestClose, inputRef)
+  const overlayKey = 'quick-add'
+  const requestClose = useBackToClose(true, onClose, overlayKey)
+  useOverlayBehavior(requestClose, inputRef, overlayKey)
+
+  // Validate saved draft's sharedSpaceId against current spaces list so deleted spaces fall back to Private.
+  const effectiveShare = useMemo(() => {
+    if (draft.visibility === 'private' || !draft.sharedSpaceId) {
+      return { visibility: 'private', sharedSpaceId: null }
+    }
+    const exists = spaces.some((s) => s.id === draft.sharedSpaceId)
+    return exists
+      ? normalizeShare({ visibility: draft.visibility, sharedSpaceId: draft.sharedSpaceId })
+      : { visibility: 'private', sharedSpaceId: null }
+  }, [draft.visibility, draft.sharedSpaceId, spaces])
 
   // Automatic draft preservation.
   useEffect(() => {
@@ -97,7 +127,8 @@ export default function QuickAddSheet({
       course: draft.course.trim() || null,
       estimatedMinutes: draft.estimatedMinutes,
       certainty: draft.certainty,
-      visibility: defaultVisibility,
+      visibility: effectiveShare.visibility,
+      sharedSpaceId: effectiveShare.sharedSpaceId,
     })
     removeKey(STORAGE_KEYS.quickAddDraft)
     setDraft(buildEmptyDraft(defaultMinutes))
@@ -115,7 +146,12 @@ export default function QuickAddSheet({
           <h2 id={titleId} className="sheet-title">
             Quick add
           </h2>
-          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close quick add">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={requestClose}
+            aria-label="Close quick add"
+          >
             <span aria-hidden="true">✕</span>
           </button>
         </header>
@@ -139,19 +175,30 @@ export default function QuickAddSheet({
               maxLength={200}
             />
             <button type="submit" className="qa-send" disabled={!canSave} aria-label="Save task">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
                 <path d="M12 19V5M5 12l7-7 7 7" />
               </svg>
             </button>
           </div>
 
-          <p id={hintId} className="qa-hint">
-            {restored ? '↺ Picked up your saved draft. ' : ''}
-            Just a title is enough — dates like “tomorrow 3pm” are picked up automatically.
-          </p>
-
-          {dueLabel && (
-            <div className="chip-row" aria-live="polite">
+          {/* Compact 1-tap visibility pill right below the input bar (defaults to 🔒 Private) */}
+          <div className="qa-quick-pills">
+            <ShareVisibilityPill
+              visibility={effectiveShare.visibility}
+              sharedSpaceId={effectiveShare.sharedSpaceId}
+              spaces={spaces}
+              onClick={() => setShareSheetOpen(true)}
+              showCaret
+            />
+            {dueLabel && (
               <span className="chip">
                 <span aria-hidden="true">📅</span>
                 <span>{dueLabel}</span>
@@ -164,11 +211,19 @@ export default function QuickAddSheet({
                   <span aria-hidden="true">✕</span>
                 </button>
               </span>
-              {parsed.cleanTitle !== draft.text.trim() && (
-                <span className="qa-saves-as">Saves as “{parsed.cleanTitle}”</span>
-              )}
-            </div>
+            )}
+          </div>
+
+          {dueLabel && parsed.cleanTitle !== draft.text.trim() && (
+            <p className="qa-saves-as" aria-live="polite">
+              Saves as “{parsed.cleanTitle}”
+            </p>
           )}
+
+          <p id={hintId} className="qa-hint">
+            {restored ? '↺ Picked up your saved draft. ' : ''}
+            Just a title is enough — dates like “tomorrow 3pm” are picked up automatically.
+          </p>
 
           <button
             type="button"
@@ -240,6 +295,23 @@ export default function QuickAddSheet({
           )}
         </form>
       </section>
+
+      {shareSheetOpen && (
+        <ShareVisibilitySheet
+          taskTitle={parsed.cleanTitle || ''}
+          visibility={effectiveShare.visibility}
+          sharedSpaceId={effectiveShare.sharedSpaceId}
+          spaces={spaces}
+          onClose={() => setShareSheetOpen(false)}
+          onSelect={({ visibility, sharedSpaceId }) => {
+            update({ visibility, sharedSpaceId })
+          }}
+          onOpenSpacesSettings={() => {
+            onClose?.()
+            onOpenSpacesSettings?.()
+          }}
+        />
+      )}
     </div>
   )
 }

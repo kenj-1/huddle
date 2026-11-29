@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AuthSheet from './components/AuthSheet'
+import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
 import UndoToast from './components/UndoToast'
 import MyPlannerScreen from './screens/MyPlannerScreen'
 import SettingsScreen from './screens/SettingsScreen'
 import TodayScreen from './screens/TodayScreen'
 import {
+  enqueueMutation,
+  flushMutationQueue,
+  getPendingCount,
+  hasPendingFor,
+  installMutationQueueAutoFlush,
+  isFlushing,
+  pendingIdsFor,
+  runOrEnqueue,
+  subscribeMutationQueue,
+} from './services/mutationQueue'
+import {
+  buildCoreSyncExecutors,
   deleteRemoteCommitment,
   deleteRemoteSubtask,
   deleteRemoteTask,
@@ -14,7 +27,6 @@ import {
   fetchMyCommitments,
   fetchMySubtasks,
   fetchMyTasks,
-  flushSyncQueue,
   getSessionUser,
   isNeonConfigured,
   signOutUser,
@@ -23,17 +35,31 @@ import {
   upsertRemoteSubtask,
   upsertRemoteTask,
 } from './services/neonClient'
+import {
+  buildSpaceSyncExecutors,
+  createSpace,
+  deleteSpace,
+  joinSpaceByCode,
+  listMySpaces,
+  readSpacesCache,
+  removeMemberOrLeave,
+  rotateInviteCode,
+  setMemberRole,
+  setSpaceSessionUser,
+  updateMySpaceMembership,
+  updateSpaceSettings,
+  writeSpacesCache,
+} from './services/spaceService'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
 import {
-  enqueueSync,
-  hasPendingProfileSync,
-  pendingIdsFor,
-  readJSON,
-  readSyncQueue,
-  replaceSyncQueue,
-  STORAGE_KEYS,
-  writeJSON,
-} from './utils/storage'
+  cleanInviteCode,
+  describeShare,
+  isValidInviteCode,
+  normalizeShare,
+  sameShare,
+  themeSwatch,
+} from './utils/spaceModel'
+import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from './utils/storage'
 import {
   createEndowedBreakdown,
   createLocalCommitment,
@@ -87,12 +113,48 @@ function isTruthyFlag(value) {
   return false
 }
 
+/** Reads `?join=XXXXXX` once on load, cleans the URL bar, and stores the code for resume-after-auth. */
+function consumeInitialJoinDeepLink() {
+  if (typeof window === 'undefined') return { open: false, code: '', error: '', isDeepLink: false }
+  try {
+    const url = new URL(window.location.href)
+    const rawJoin = url.searchParams.get('join')
+    if (rawJoin != null) {
+      const cleaned = cleanInviteCode(rawJoin)
+      url.searchParams.delete('join')
+      const nextHref = `${url.pathname}${url.search}${url.hash}`
+      window.history.replaceState(window.history.state, '', nextHref)
+      if (cleaned) writeJSON(STORAGE_KEYS.pendingJoin, cleaned)
+      return { open: true, code: cleaned, error: '', isDeepLink: true }
+    }
+  } catch {
+    /* ignore malformed URLs */
+  }
+  return { open: false, code: '', error: '', isDeepLink: false }
+}
+
+function buildAllExecutors(userId) {
+  if (!userId || !isNeonConfigured()) return null
+  return {
+    ...buildCoreSyncExecutors(userId),
+    ...buildSpaceSyncExecutors(),
+  }
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('today')
+  const [profile, setProfile] = useState(readCachedProfile)
+  // Respect `profiles.default_landing_view` ('today' vs. 'calendar') on initial launch (WBS 1.1.3).
+  const [activeTab, setActiveTab] = useState(() =>
+    readCachedProfile().defaultLandingView === 'calendar' ? 'planner' : 'today',
+  )
+  const [plannerInitialSubView, setPlannerInitialSubView] = useState(() =>
+    readCachedProfile().defaultLandingView === 'calendar' ? 'schedule' : 'courses',
+  )
   const [tasks, setTasks] = useState(() => readCachedArray(STORAGE_KEYS.tasks))
   const [subtasks, setSubtasks] = useState(() => readCachedArray(STORAGE_KEYS.subtasks))
   const [commitments, setCommitments] = useState(() => readCachedArray(STORAGE_KEYS.commitments))
-  const [profile, setProfile] = useState(readCachedProfile)
+  const [spaces, setSpaces] = useState(() => readSpacesCache(null))
+  const [spacesState, setSpacesState] = useState({ status: 'ready', error: null })
   const [user, setUser] = useState(null)
   const [localPreviewDismissed, setLocalPreviewDismissed] = useState(() =>
     Boolean(readJSON(STORAGE_KEYS.localPreview, false)),
@@ -109,22 +171,46 @@ export default function App() {
   }))
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [quickAddOpen, setQuickAddOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsModal, setSettingsModal] = useState(null) // null | { section: 'my_place' | 'shared_spaces', spaceId?: string }
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
+  const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
   const [toast, setToast] = useState(null)
   const [appConfig, setAppConfig] = useState(() => readJSON(STORAGE_KEYS.appConfig, {}) ?? {})
   const [dismissedBanner, setDismissedBanner] = useState(() =>
     readJSON(STORAGE_KEYS.dismissedBanner, ''),
   )
   const [checkingMaintenance, setCheckingMaintenance] = useState(false)
-  const [pendingCount, setPendingCount] = useState(() => readSyncQueue().length)
+  const [queueSnapshot, setQueueSnapshot] = useState(() => ({
+    pending: getPendingCount(),
+    flushing: isFlushing() ? getPendingCount() : 0,
+  }))
 
   const lastSyncAtRef = useRef(0)
   const syncingRef = useRef(false)
+  const userSwitchedTabRef = useRef(false)
   const profileRef = useRef(profile)
+  const userRef = useRef(user)
+
   useEffect(() => {
     profileRef.current = profile
   }, [profile])
+
+  useEffect(() => {
+    userRef.current = user
+    setSpaceSessionUser(user)
+  }, [user])
+
+  // Subscribe to mutationQueue status & install automatic online/load flush (zero polling).
+  useEffect(() => {
+    const unsubscribe = subscribeMutationQueue((snap) => setQueueSnapshot(snap))
+    const cleanupAutoFlush = installMutationQueueAutoFlush(() =>
+      buildAllExecutors(userRef.current?.id),
+    )
+    return () => {
+      unsubscribe()
+      cleanupAutoFlush()
+    }
+  }, [])
 
   // Persist local caches immediately for offline resilience.
   useEffect(() => {
@@ -151,92 +237,123 @@ export default function App() {
       ?.setAttribute('content', themeColor || '#2e6f40')
   }, [profile])
 
-  const queueMutation = useCallback((operation) => {
-    enqueueSync(operation)
-    setPendingCount(readSyncQueue().length)
+  const switchTab = useCallback((nextTab, subView = null) => {
+    userSwitchedTabRef.current = true
+    if (subView) setPlannerInitialSubView(subView)
+    setActiveTab(nextTab)
   }, [])
 
-  const pushOrQueue = useCallback(
-    async (currentUser, operation, remoteCall) => {
-      if (!currentUser || !navigator.onLine || !isNeonConfigured()) {
-        queueMutation(operation)
-        return
-      }
-      try {
-        await remoteCall(currentUser.id)
-      } catch {
-        queueMutation(operation)
-      }
-    },
-    [queueMutation],
-  )
+  const pushPersonalOrQueue = useCallback((currentUser, item, remoteCall) => {
+    if (!currentUser || !isNeonConfigured()) {
+      enqueueMutation(item)
+      return
+    }
+    runOrEnqueue(item, () => withTimeout(remoteCall(currentUser.id))).catch(() => null)
+  }, [])
+
+  const refreshSpaces = useCallback(async (explicitUser = userRef.current) => {
+    setSpaceSessionUser(explicitUser)
+    const cached = readSpacesCache(explicitUser?.id ?? null)
+    if (cached.length === 0 && explicitUser && canReachCloud()) {
+      setSpacesState({ status: 'loading', error: null })
+    }
+    try {
+      const nextSpaces = await withTimeout(listMySpaces())
+      setSpaces(nextSpaces)
+      setSpacesState({ status: 'ready', error: null })
+      return nextSpaces
+    } catch (error) {
+      if (cached.length > 0) setSpaces(cached)
+      setSpacesState({
+        status: 'error',
+        error: error?.message || 'We couldn’t load your Shared Spaces right now.',
+      })
+      return cached
+    }
+  }, [])
 
   /**
    * Event-driven cloud sync (mount, sign-in, focus/visibility, online, manual retry).
    * Never runs on a background timer or polling interval.
    */
-  const syncFromCloud = useCallback(async (explicitUser = undefined) => {
-    if (!canReachCloud() || syncingRef.current) return
-    syncingRef.current = true
-    lastSyncAtRef.current = Date.now()
+  const syncFromCloud = useCallback(
+    async (explicitUser = undefined) => {
+      if (!canReachCloud() || syncingRef.current) return
+      syncingRef.current = true
+      lastSyncAtRef.current = Date.now()
 
-    try {
-      const sessionUser =
-        explicitUser !== undefined ? explicitUser : await withTimeout(getSessionUser())
-      setUser(sessionUser)
+      try {
+        const sessionUser =
+          explicitUser !== undefined ? explicitUser : await withTimeout(getSessionUser())
+        setSpaceSessionUser(sessionUser)
+        setUser(sessionUser)
 
-      const config = await withTimeout(fetchAppConfig()).catch(() => null)
-      if (config && Object.keys(config).length > 0) {
-        setAppConfig(config)
-        writeJSON(STORAGE_KEYS.appConfig, config)
-      }
-
-      if (sessionUser) {
-        const remoteProfileRow = await withTimeout(
-          ensureProfile(sessionUser, profileRef.current),
-        )
-
-        // Flush any queued local-preview / offline edits first.
-        const queued = readSyncQueue()
-        if (queued.length > 0) {
-          const remaining = await withTimeout(flushSyncQueue(sessionUser.id, queued))
-          replaceSyncQueue(remaining)
-          setPendingCount(remaining.length)
+        const config = await withTimeout(fetchAppConfig()).catch(() => null)
+        if (config && Object.keys(config).length > 0) {
+          setAppConfig(config)
+          writeJSON(STORAGE_KEYS.appConfig, config)
         }
 
-        if (remoteProfileRow && !hasPendingProfileSync()) {
-          setProfile(normalizeProfile(remoteProfileRow))
+        if (sessionUser) {
+          const remoteProfileRow = await withTimeout(
+            ensureProfile(sessionUser, profileRef.current),
+          )
+
+          // Flush any queued offline edits first via mutationQueue.
+          const executors = buildAllExecutors(sessionUser.id)
+          if (executors) {
+            await withTimeout(flushMutationQueue(executors)).catch(() => null)
+          }
+
+          if (remoteProfileRow && !hasPendingFor('profile')) {
+            const normalizedRemoteProfile = normalizeProfile(remoteProfileRow)
+            setProfile(normalizedRemoteProfile)
+            if (!userSwitchedTabRef.current) {
+              if (normalizedRemoteProfile.defaultLandingView === 'calendar') {
+                setPlannerInitialSubView('schedule')
+                setActiveTab('planner')
+              } else {
+                setActiveTab('today')
+              }
+            }
+          }
+
+          const [taskRows, subtaskRows, commitmentRows] = await withTimeout(
+            Promise.all([
+              fetchMyTasks(sessionUser.id),
+              fetchMySubtasks(sessionUser.id),
+              fetchMyCommitments(sessionUser.id),
+            ]),
+          )
+
+          const remoteTasks = taskRows.map(normalizeRemoteTask)
+          const remoteSubtasks = subtaskRows.map(normalizeRemoteSubtask)
+          const remoteCommitments = commitmentRows.map(normalizeRemoteCommitment)
+
+          setTasks((local) => mergeEntities(local, remoteTasks, pendingIdsFor('task')))
+          setSubtasks((local) => mergeEntities(local, remoteSubtasks, pendingIdsFor('subtask')))
+          setCommitments((local) =>
+            mergeEntities(local, remoteCommitments, pendingIdsFor('commitment')),
+          )
+
+          await refreshSpaces(sessionUser)
+        } else {
+          setSpaces(readSpacesCache(null))
+          setSpacesState({ status: 'ready', error: null })
         }
 
-        const [taskRows, subtaskRows, commitmentRows] = await withTimeout(
-          Promise.all([
-            fetchMyTasks(sessionUser.id),
-            fetchMySubtasks(sessionUser.id),
-            fetchMyCommitments(sessionUser.id),
-          ]),
-        )
-
-        const remoteTasks = taskRows.map(normalizeRemoteTask)
-        const remoteSubtasks = subtaskRows.map(normalizeRemoteSubtask)
-        const remoteCommitments = commitmentRows.map(normalizeRemoteCommitment)
-
-        setTasks((local) => mergeEntities(local, remoteTasks, pendingIdsFor('task')))
-        setSubtasks((local) => mergeEntities(local, remoteSubtasks, pendingIdsFor('subtask')))
-        setCommitments((local) =>
-          mergeEntities(local, remoteCommitments, pendingIdsFor('commitment')),
-        )
+        setLoadState({ status: 'ready', error: null })
+      } catch (error) {
+        setLoadState({
+          status: 'error',
+          error: `${error?.message || 'Something went wrong.'} Your saved plan on this device is safe.`,
+        })
+      } finally {
+        syncingRef.current = false
       }
-
-      setLoadState({ status: 'ready', error: null })
-    } catch (error) {
-      setLoadState({
-        status: 'error',
-        error: `${error?.message || 'Something went wrong.'} Your saved plan on this device is safe.`,
-      })
-    } finally {
-      syncingRef.current = false
-    }
-  }, [])
+    },
+    [refreshSpaces],
+  )
 
   // Initial load + focus/online listeners (no polling).
   useEffect(() => {
@@ -297,13 +414,300 @@ export default function App() {
     syncFromCloud()
   }
 
-  /* ---------- Auth Callbacks ---------- */
+  /* ---------- Shared Spaces Actions (WBS 2.1.1) ---------- */
+
+  const clearSpaceFromLocalTasks = useCallback((spaceId) => {
+    const sid = String(spaceId)
+    setTasks((current) =>
+      current.map((task) =>
+        task.sharedSpaceId === sid
+          ? { ...task, sharedSpaceId: null, visibility: 'private' }
+          : task,
+      ),
+    )
+  }, [])
+
+  const spaceActions = useMemo(
+    () => ({
+      rememberPendingJoin: (code) => {
+        const cleaned = cleanInviteCode(code)
+        if (cleaned) writeJSON(STORAGE_KEYS.pendingJoin, cleaned)
+      },
+
+      syncMemberCount: (spaceId, count) => {
+        if (!spaceId || !count) return
+        setSpaces((current) => {
+          const changed = current.some(
+            (s) => s.id === spaceId && s.memberCount !== count,
+          )
+          if (!changed) return current
+          const next = current.map((s) =>
+            s.id === spaceId ? { ...s, memberCount: count } : s,
+          )
+          writeSpacesCache(next, userRef.current?.id ?? null)
+          return next
+        })
+      },
+
+      create: async (fields) => {
+        const created = await createSpace(fields)
+        const nextSpaces = await listMySpaces().catch(() => readSpacesCache())
+        setSpaces(
+          nextSpaces.some((s) => s.id === created.id)
+            ? nextSpaces
+            : [...nextSpaces, created],
+        )
+        setSpacesState({ status: 'ready', error: null })
+        showUndo(`Created “${shortTitle(created.name, 28)}” — invite code ready.`)
+        return created
+      },
+
+      join: async (code) => {
+        const joined = await joinSpaceByCode(code)
+        removeKey(STORAGE_KEYS.pendingJoin)
+        const nextSpaces = await listMySpaces().catch(() => readSpacesCache())
+        setSpaces(nextSpaces)
+        setSpacesState({ status: 'ready', error: null })
+        const matched =
+          (joined?.id && nextSpaces.find((s) => s.id === joined.id)) || joined
+        showUndo(
+          `Joined “${shortTitle(matched?.name || 'Shared Space', 28)}”.`,
+          matched?.id && !matched?.isCreator
+            ? () => {
+                removeMemberOrLeave(matched.id)
+                  .then(() => refreshSpaces())
+                  .catch(() => null)
+              }
+            : undefined,
+        )
+        return matched
+      },
+
+      updateSettings: (spaceId, patch, message) => {
+        const previous = spaces.find((s) => s.id === spaceId)
+        if (!previous) return
+        const nextSpace = { ...previous, ...patch }
+        setSpaces((current) => {
+          const updated = current.map((s) => (s.id === spaceId ? nextSpace : s))
+          writeSpacesCache(updated, userRef.current?.id ?? null)
+          return updated
+        })
+
+        const persist = (targetPatch) => {
+          if (previous.localOnly || !userRef.current || !isNeonConfigured()) {
+            updateSpaceSettings(spaceId, targetPatch).catch(() => null)
+            return
+          }
+          runOrEnqueue(
+            {
+              entity: 'space',
+              action: 'update',
+              recordId: spaceId,
+              payload: { spaceId, patch: targetPatch },
+            },
+            () => withTimeout(updateSpaceSettings(spaceId, targetPatch)),
+          ).catch((error) => {
+            setSpaces((current) =>
+              current.map((s) => (s.id === spaceId ? previous : s)),
+            )
+            showUndo(error?.message || 'Only Space Admins can change these settings.')
+          })
+        }
+
+        persist(patch)
+        showUndo(message || 'Updated Space settings.', () => {
+          const revertPatch = {}
+          for (const key of Object.keys(patch)) revertPatch[key] = previous[key]
+          setSpaces((current) => {
+            const reverted = current.map((s) => (s.id === spaceId ? previous : s))
+            writeSpacesCache(reverted, userRef.current?.id ?? null)
+            return reverted
+          })
+          persist(revertPatch)
+        })
+      },
+
+      toggleAutoBusy: (spaceId, nextVal) => {
+        const previous = spaces.find((s) => s.id === spaceId)
+        if (!previous) return
+        const prevVal = previous.autoBusyClasses
+        setSpaces((current) => {
+          const updated = current.map((s) =>
+            s.id === spaceId ? { ...s, autoBusyClasses: nextVal } : s,
+          )
+          writeSpacesCache(updated, userRef.current?.id ?? null)
+          return updated
+        })
+
+        const persist = (flag) => {
+          if (previous.localOnly || !userRef.current || !isNeonConfigured()) {
+            updateMySpaceMembership(spaceId, { auto_busy_classes: flag }).catch(() => null)
+            return
+          }
+          runOrEnqueue(
+            {
+              entity: 'space_member',
+              action: 'update',
+              recordId: spaceId,
+              payload: { spaceId, patch: { auto_busy_classes: flag } },
+            },
+            () => withTimeout(updateMySpaceMembership(spaceId, { auto_busy_classes: flag })),
+          ).catch(() => null)
+        }
+
+        persist(nextVal)
+        showUndo(
+          nextVal
+            ? `Auto-Busy Class Sync turned on in “${shortTitle(previous.name, 24)}”.`
+            : `Auto-Busy Class Sync paused in “${shortTitle(previous.name, 24)}”.`,
+          () => {
+            setSpaces((current) => {
+              const reverted = current.map((s) =>
+                s.id === spaceId ? { ...s, autoBusyClasses: prevVal } : s,
+              )
+              writeSpacesCache(reverted, userRef.current?.id ?? null)
+              return reverted
+            })
+            persist(prevVal)
+          },
+        )
+      },
+
+      rotateCode: async (spaceId, revoke) => {
+        try {
+          const updated = await rotateInviteCode(spaceId, revoke)
+          setSpaces((current) => {
+            const next = current.map((s) =>
+              s.id === spaceId
+                ? {
+                    ...s,
+                    inviteCode: revoke ? updated.inviteCode : (updated.inviteCode ?? s.inviteCode),
+                    inviteRevoked: updated.inviteRevoked,
+                  }
+                : s,
+            )
+            writeSpacesCache(next, userRef.current?.id ?? null)
+            return next
+          })
+          showUndo(
+            revoke
+              ? 'Invite code revoked — new joins are paused.'
+              : `New invite code ready${updated.inviteCode ? `: ${updated.inviteCode}` : '.'}`,
+            revoke
+              ? () => {
+                  rotateInviteCode(spaceId, false)
+                    .then(() => refreshSpaces())
+                    .catch(() => null)
+                }
+              : undefined,
+          )
+        } catch (error) {
+          showUndo(error?.message || 'We couldn’t update the invite code right now.')
+        }
+      },
+
+      changeRole: async (spaceId, member, nextRole) => {
+        const previousRole = member.role
+        try {
+          await setMemberRole(spaceId, member.userId, nextRole)
+          showUndo(
+            nextRole === 'admin'
+              ? `Promoted ${member.displayName} to Co-Admin.`
+              : `Changed ${member.displayName} to Member.`,
+            () => {
+              setMemberRole(spaceId, member.userId, previousRole).catch(() => null)
+            },
+          )
+        } catch (error) {
+          showUndo(error?.message || 'We couldn’t update that member’s role.')
+          throw error
+        }
+      },
+
+      removeMember: async (spaceId, member) => {
+        try {
+          await removeMemberOrLeave(spaceId, member.userId)
+          setSpaces((current) =>
+            current.map((s) =>
+              s.id === spaceId
+                ? { ...s, memberCount: Math.max(1, (s.memberCount || 1) - 1) }
+                : s,
+            ),
+          )
+          showUndo(`Removed ${member.displayName} from the Space.`)
+        } catch (error) {
+          showUndo(error?.message || 'We couldn’t remove that member right now.')
+          throw error
+        }
+      },
+
+      leave: async (spaceId) => {
+        const leaving = spaces.find((s) => s.id === spaceId)
+        try {
+          await removeMemberOrLeave(spaceId)
+          setSpaces((current) => current.filter((s) => s.id !== spaceId))
+          clearSpaceFromLocalTasks(spaceId)
+          showUndo(
+            `Left “${shortTitle(leaving?.name || 'Space', 28)}”. Personal tasks stay in My Planner.`,
+          )
+        } catch (error) {
+          showUndo(error?.message || 'We couldn’t leave that Space right now.')
+          throw error
+        }
+      },
+
+      removeSpace: async (spaceId) => {
+        const deleting = spaces.find((s) => s.id === spaceId)
+        try {
+          await deleteSpace(spaceId)
+          setSpaces((current) => current.filter((s) => s.id !== spaceId))
+          clearSpaceFromLocalTasks(spaceId)
+          showUndo(`Deleted “${shortTitle(deleting?.name || 'Space', 28)}”.`)
+        } catch (error) {
+          showUndo(error?.message || 'We couldn’t delete that Space right now.')
+          throw error
+        }
+      },
+    }),
+    [spaces, showUndo, refreshSpaces, clearSpaceFromLocalTasks],
+  )
+
+  /* ---------- Auth Callbacks (+ Resume Pending Deep-Link Join) ---------- */
 
   const handleAuthenticated = async (signedUser, mode) => {
+    setSpaceSessionUser(signedUser)
     setUser(signedUser)
     setLocalPreviewDismissed(true)
     writeJSON(STORAGE_KEYS.localPreview, true)
     await syncFromCloud(signedUser)
+
+    const pendingCode = cleanInviteCode(readJSON(STORAGE_KEYS.pendingJoin, ''))
+    if (pendingCode) {
+      if (isValidInviteCode(pendingCode)) {
+        try {
+          const joined = await spaceActions.join(pendingCode)
+          setJoinPrompt({ open: false, code: '', error: '', isDeepLink: false })
+          setSettingsModal({
+            section: 'shared_spaces',
+            spaceId: joined?.id ?? null,
+          })
+          return
+        } catch (error) {
+          removeKey(STORAGE_KEYS.pendingJoin)
+          setJoinPrompt({
+            open: true,
+            code: pendingCode,
+            error: error?.message || 'We couldn’t join with that code.',
+            isDeepLink: true,
+          })
+          return
+        }
+      } else {
+        setJoinPrompt({ open: true, code: pendingCode, error: '', isDeepLink: true })
+        return
+      }
+    }
+
     showUndo(
       mode === 'signup'
         ? `Welcome, ${signedUser.name || signedUser.email}! Cloud sync is active.`
@@ -318,7 +722,9 @@ export default function App() {
 
   const handleSignOut = async () => {
     await signOutUser().catch(() => null)
+    setSpaceSessionUser(null)
     setUser(null)
+    setSpaces(readSpacesCache(null))
     showUndo('Signed out. Local preview stays active on this device.')
   }
 
@@ -328,32 +734,42 @@ export default function App() {
     const previous = profile
     const next = normalizeProfile({ ...profile, ...patch })
     setProfile(next)
-    pushOrQueue(user, { entity: 'profile', action: 'upsert', payload: next }, (uid) =>
+    pushPersonalOrQueue(user, { entity: 'profile', action: 'upsert', payload: next }, (uid) =>
       updateRemoteProfile(uid, next),
     )
     showUndo(message || 'Updated My Place.', () => {
       setProfile(previous)
-      pushOrQueue(user, { entity: 'profile', action: 'upsert', payload: previous }, (uid) =>
+      pushPersonalOrQueue(user, { entity: 'profile', action: 'upsert', payload: previous }, (uid) =>
         updateRemoteProfile(uid, previous),
       )
     })
   }
 
-  /* ---------- Task Mutations (Local-First + Neon Sync + 5s Undo) ---------- */
+  /* ---------- Task Mutations (Single-Record Local-First + Neon Sync + 5s Undo) ---------- */
 
   const applyTaskPatch = (taskId, patch, message) => {
     const previous = tasks.find((t) => t.id === taskId)
     if (!previous) return
-    const next = { ...previous, ...patch, updatedAt: new Date().toISOString() }
+    const merged = { ...previous, ...patch }
+    const normalizedShare = normalizeShare({
+      visibility: merged.visibility,
+      sharedSpaceId: merged.sharedSpaceId,
+    })
+    const next = {
+      ...merged,
+      visibility: normalizedShare.visibility,
+      sharedSpaceId: normalizedShare.sharedSpaceId,
+      updatedAt: new Date().toISOString(),
+    }
     setTasks((current) => current.map((t) => (t.id === taskId ? next : t)))
-    pushOrQueue(
+    pushPersonalOrQueue(
       user,
       { entity: 'task', action: 'upsert', recordId: next.id, payload: next },
       (uid) => upsertRemoteTask(uid, next),
     )
     showUndo(message, () => {
       setTasks((current) => current.map((t) => (t.id === taskId ? previous : t)))
-      pushOrQueue(
+      pushPersonalOrQueue(
         user,
         { entity: 'task', action: 'upsert', recordId: previous.id, payload: previous },
         (uid) => upsertRemoteTask(uid, previous),
@@ -410,6 +826,20 @@ export default function App() {
         certainty === 'maybe' ? 'Marked as Maybe.' : 'Marked as Confirmed.',
       )
     },
+    updateShare: (taskId, choice) => {
+      const task = findTask(taskId)
+      if (!task) return
+      const nextShare = normalizeShare(choice)
+      if (sameShare(task, nextShare)) return
+      const meta = describeShare(nextShare, spaces)
+      const message =
+        nextShare.visibility === 'private'
+          ? `Set “${shortTitle(task.title, 26)}” to Private.`
+          : nextShare.visibility === 'details'
+            ? `Shared details with “${meta.spaceName}”.`
+            : `Shared Busy block in “${meta.spaceName}”.`
+      applyTaskPatch(taskId, nextShare, message)
+    },
     edit: (taskId, fields) => {
       const task = findTask(taskId)
       if (task) {
@@ -419,20 +849,30 @@ export default function App() {
   }
 
   const handleQuickAddSave = (fields) => {
+    const share = normalizeShare({
+      visibility: fields.visibility ?? 'private',
+      sharedSpaceId: fields.sharedSpaceId ?? null,
+    })
     const task = createLocalTask({
       ...fields,
       estimatedMinutes: fields.estimatedMinutes || profile.preferredSessionMinutes,
-      visibility: fields.visibility || profile.defaultVisibility,
+      visibility: share.visibility,
+      sharedSpaceId: share.sharedSpaceId,
     })
     setTasks((current) => [task, ...current])
-    pushOrQueue(
+    pushPersonalOrQueue(
       user,
       { entity: 'task', action: 'upsert', recordId: task.id, payload: task },
       (uid) => upsertRemoteTask(uid, task),
     )
-    showUndo(`Added “${shortTitle(task.title)}”.`, () => {
+    const shareMeta = describeShare(task, spaces)
+    const addedMsg =
+      task.visibility === 'private'
+        ? `Added “${shortTitle(task.title)}”.`
+        : `Added “${shortTitle(task.title, 24)}” · ${shareMeta.label}.`
+    showUndo(addedMsg, () => {
       setTasks((current) => current.filter((item) => item.id !== task.id))
-      pushOrQueue(user, { entity: 'task', action: 'delete', recordId: task.id }, () =>
+      pushPersonalOrQueue(user, { entity: 'task', action: 'delete', recordId: task.id }, () =>
         deleteRemoteTask(task.id),
       )
     })
@@ -444,12 +884,11 @@ export default function App() {
     add: (taskId, stepTitle) => {
       const existing = subtasksForTask(subtasks, taskId)
       if (existing.length === 0) {
-        // Endowed Progress rule: pre-check Step 1 ("Plan captured") before custom step!
         const createdSteps = createEndowedBreakdown(taskId, [stepTitle])
         const createdIds = new Set(createdSteps.map((s) => s.id))
         setSubtasks((current) => [...current, ...createdSteps])
         for (const step of createdSteps) {
-          pushOrQueue(
+          pushPersonalOrQueue(
             user,
             { entity: 'subtask', action: 'upsert', recordId: step.id, payload: step },
             (uid) => upsertRemoteSubtask(uid, step),
@@ -458,8 +897,10 @@ export default function App() {
         showUndo('Step 1 “Plan captured” checked off — 1 of 2 steps done!', () => {
           setSubtasks((current) => current.filter((s) => !createdIds.has(s.id)))
           for (const step of createdSteps) {
-            pushOrQueue(user, { entity: 'subtask', action: 'delete', recordId: step.id }, () =>
-              deleteRemoteSubtask(step.id),
+            pushPersonalOrQueue(
+              user,
+              { entity: 'subtask', action: 'delete', recordId: step.id },
+              () => deleteRemoteSubtask(step.id),
             )
           }
         })
@@ -467,15 +908,17 @@ export default function App() {
         const nextOrder = existing[existing.length - 1].sortOrder + 1
         const step = createLocalSubtask({ taskId, title: stepTitle, sortOrder: nextOrder })
         setSubtasks((current) => [...current, step])
-        pushOrQueue(
+        pushPersonalOrQueue(
           user,
           { entity: 'subtask', action: 'upsert', recordId: step.id, payload: step },
           (uid) => upsertRemoteSubtask(uid, step),
         )
         showUndo(`Added step “${shortTitle(step.title, 28)}”.`, () => {
           setSubtasks((current) => current.filter((s) => s.id !== step.id))
-          pushOrQueue(user, { entity: 'subtask', action: 'delete', recordId: step.id }, () =>
-            deleteRemoteSubtask(step.id),
+          pushPersonalOrQueue(
+            user,
+            { entity: 'subtask', action: 'delete', recordId: step.id },
+            () => deleteRemoteSubtask(step.id),
           )
         })
       }
@@ -486,14 +929,14 @@ export default function App() {
       if (!previous) return
       const next = { ...previous, completed: !previous.completed }
       setSubtasks((current) => current.map((s) => (s.id === subtaskId ? next : s)))
-      pushOrQueue(
+      pushPersonalOrQueue(
         user,
         { entity: 'subtask', action: 'upsert', recordId: next.id, payload: next },
         (uid) => upsertRemoteSubtask(uid, next),
       )
       showUndo(next.completed ? 'Step checked off.' : 'Step marked unfinished.', () => {
         setSubtasks((current) => current.map((s) => (s.id === subtaskId ? previous : s)))
-        pushOrQueue(
+        pushPersonalOrQueue(
           user,
           { entity: 'subtask', action: 'upsert', recordId: previous.id, payload: previous },
           (uid) => upsertRemoteSubtask(uid, previous),
@@ -505,12 +948,12 @@ export default function App() {
       const removed = subtasks.find((s) => s.id === subtaskId)
       if (!removed) return
       setSubtasks((current) => current.filter((s) => s.id !== subtaskId))
-      pushOrQueue(user, { entity: 'subtask', action: 'delete', recordId: removed.id }, () =>
+      pushPersonalOrQueue(user, { entity: 'subtask', action: 'delete', recordId: removed.id }, () =>
         deleteRemoteSubtask(removed.id),
       )
       showUndo(`Removed step “${shortTitle(removed.title, 28)}”.`, () => {
         setSubtasks((current) => [...current, removed])
-        pushOrQueue(
+        pushPersonalOrQueue(
           user,
           { entity: 'subtask', action: 'upsert', recordId: removed.id, payload: removed },
           (uid) => upsertRemoteSubtask(uid, removed),
@@ -539,14 +982,14 @@ export default function App() {
           updatedAt: new Date().toISOString(),
         }
         setCommitments((current) => current.map((c) => (c.id === id ? next : c)))
-        pushOrQueue(
+        pushPersonalOrQueue(
           user,
           { entity: 'commitment', action: 'upsert', recordId: next.id, payload: next },
           (uid) => upsertRemoteCommitment(uid, next),
         )
         showUndo(`Updated “${shortTitle(title, 30)}”.`, () => {
           setCommitments((current) => current.map((c) => (c.id === id ? previous : c)))
-          pushOrQueue(
+          pushPersonalOrQueue(
             user,
             { entity: 'commitment', action: 'upsert', recordId: previous.id, payload: previous },
             (uid) => upsertRemoteCommitment(uid, previous),
@@ -568,7 +1011,7 @@ export default function App() {
         const createdIds = new Set(created.map((c) => c.id))
         setCommitments((current) => [...current, ...created])
         for (const item of created) {
-          pushOrQueue(
+          pushPersonalOrQueue(
             user,
             { entity: 'commitment', action: 'upsert', recordId: item.id, payload: item },
             (uid) => upsertRemoteCommitment(uid, item),
@@ -581,7 +1024,7 @@ export default function App() {
           () => {
             setCommitments((current) => current.filter((c) => !createdIds.has(c.id)))
             for (const item of created) {
-              pushOrQueue(
+              pushPersonalOrQueue(
                 user,
                 { entity: 'commitment', action: 'delete', recordId: item.id },
                 () => deleteRemoteCommitment(item.id),
@@ -601,7 +1044,7 @@ export default function App() {
         updatedAt: new Date().toISOString(),
       }
       setCommitments((current) => current.map((c) => (c.id === commitmentId ? next : c)))
-      pushOrQueue(
+      pushPersonalOrQueue(
         user,
         { entity: 'commitment', action: 'upsert', recordId: next.id, payload: next },
         (uid) => upsertRemoteCommitment(uid, next),
@@ -612,7 +1055,7 @@ export default function App() {
           : `Paused “${shortTitle(next.title, 28)}”.`,
         () => {
           setCommitments((current) => current.map((c) => (c.id === commitmentId ? previous : c)))
-          pushOrQueue(
+          pushPersonalOrQueue(
             user,
             { entity: 'commitment', action: 'upsert', recordId: previous.id, payload: previous },
             (uid) => upsertRemoteCommitment(uid, previous),
@@ -625,14 +1068,14 @@ export default function App() {
       const removed = commitments.find((c) => c.id === commitmentId)
       if (!removed) return
       setCommitments((current) => current.filter((c) => c.id !== commitmentId))
-      pushOrQueue(
+      pushPersonalOrQueue(
         user,
         { entity: 'commitment', action: 'delete', recordId: removed.id },
         () => deleteRemoteCommitment(removed.id),
       )
       showUndo(`Deleted “${shortTitle(removed.title, 28)}”.`, () => {
         setCommitments((current) => [...current, removed])
-        pushOrQueue(
+        pushPersonalOrQueue(
           user,
           { entity: 'commitment', action: 'upsert', recordId: removed.id, payload: removed },
           (uid) => upsertRemoteCommitment(uid, removed),
@@ -643,8 +1086,20 @@ export default function App() {
 
   const openQuickAdd = () => setQuickAddOpen(true)
   const closeQuickAdd = useCallback(() => setQuickAddOpen(false), [])
-  const closeSettings = useCallback(() => setSettingsOpen(false), [])
+  const openSettings = useCallback(
+    (section = 'my_place', spaceId = null) => setSettingsModal({ section, spaceId }),
+    [],
+  )
+  const openSpacesSettings = useCallback(
+    () => setSettingsModal({ section: 'shared_spaces', spaceId: null }),
+    [],
+  )
+  const closeSettings = useCallback(() => setSettingsModal(null), [])
   const closeAuth = useCallback(() => setAuthModal(null), [])
+  const closeJoinPrompt = useCallback(() => {
+    removeKey(STORAGE_KEYS.pendingJoin)
+    setJoinPrompt({ open: false, code: '', error: '', isDeepLink: false })
+  }, [])
 
   const appVersion = String(appConfig.app_version ?? appConfig.appVersion ?? FALLBACK_VERSION)
   const maintenanceMode = isTruthyFlag(
@@ -672,6 +1127,10 @@ export default function App() {
       setCheckingMaintenance(false)
     }
   }
+
+  const showQueuePill =
+    queueSnapshot.flushing > 0 ||
+    (queueSnapshot.pending > 0 && (Boolean(user) || !isOnline))
 
   if (maintenanceMode) {
     return (
@@ -729,7 +1188,7 @@ export default function App() {
         <button
           type="button"
           className="place-chip"
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => openSettings('my_place')}
           aria-label={`Open ${profile.placeName} settings`}
         >
           <span aria-hidden="true">{profile.plateEmoji}</span>
@@ -741,11 +1200,11 @@ export default function App() {
             <button
               type="button"
               className="sync-pill is-signed-in"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => openSettings('my_place')}
               aria-label="Cloud sync active — open account settings"
             >
               <span aria-hidden="true">☁︎</span>
-              <span>{ isOnline ? 'Synced' : 'Offline' }</span>
+              <span>{isOnline ? 'Synced' : 'Offline'}</span>
             </button>
           ) : (
             <button
@@ -760,13 +1219,41 @@ export default function App() {
           <button
             type="button"
             className="gear-btn"
-            onClick={() => setSettingsOpen(true)}
-            aria-label="Open My Place settings"
+            onClick={() => openSettings('my_place')}
+            aria-label="Open settings"
           >
             <GearIcon />
           </button>
         </div>
       </header>
+
+      {/* Subtle non-blocking mutation queue pill (WBS 3.1.3) */}
+      {showQueuePill && (
+        <div className="queue-pill-wrap" role="status" aria-live="polite">
+          <div className="queue-pill">
+            <span aria-hidden="true">{queueSnapshot.flushing > 0 ? '⟳' : '☁︎'}</span>
+            <span>
+              {queueSnapshot.flushing > 0
+                ? `Syncing ${queueSnapshot.flushing} offline ${
+                    queueSnapshot.flushing === 1 ? 'change' : 'changes'
+                  }...`
+                : `${queueSnapshot.pending} queued offline`}
+            </span>
+          </div>
+          {isOnline && queueSnapshot.flushing === 0 && (
+            <button
+              type="button"
+              className="btn btn-quiet btn-sm"
+              onClick={() => {
+                const executors = buildAllExecutors(user?.id)
+                if (executors) flushMutationQueue(executors).catch(() => null)
+              }}
+            >
+              Sync now
+            </button>
+          )}
+        </div>
+      )}
 
       <main className="app-main" id="main">
         {activeTab === 'today' && (
@@ -776,12 +1263,14 @@ export default function App() {
             tasks={tasks}
             subtasks={subtasks}
             commitments={commitments}
+            spaces={spaces}
             maxDailyMinutes={profile.maxDailyWorkloadMinutes}
             isOnline={isOnline}
             showAuthBanner={!user && !localPreviewDismissed && isNeonConfigured()}
             onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
             onDismissAuthBanner={handleContinueLocal}
-            onOpenSchedule={() => setActiveTab('planner')}
+            onOpenSchedule={() => switchTab('planner', 'schedule')}
+            onOpenSpacesSettings={openSpacesSettings}
             onRetry={handleRetry}
             onAdd={openQuickAdd}
             actions={taskActions}
@@ -791,15 +1280,19 @@ export default function App() {
 
         {activeTab === 'planner' && (
           <MyPlannerScreen
+            key={plannerInitialSubView}
+            initialSubView={plannerInitialSubView}
             status={loadState.status}
             errorMessage={loadState.error}
             isOnline={isOnline}
             tasks={tasks}
             subtasks={subtasks}
             commitments={commitments}
+            spaces={spaces}
             defaultVisibility={profile.defaultVisibility}
             onRetry={handleRetry}
             onAddTask={openQuickAdd}
+            onOpenSpacesSettings={openSpacesSettings}
             taskActions={taskActions}
             subtaskActions={subtaskActions}
             commitmentActions={commitmentActions}
@@ -811,9 +1304,11 @@ export default function App() {
             status={loadState.status}
             errorMessage={loadState.error}
             isOnline={isOnline}
+            spaces={spaces}
             defaultVisibility={profile.defaultVisibility}
             onRetry={handleRetry}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSpaces={(spaceId) => openSettings('shared_spaces', spaceId)}
+            onAddShared={openQuickAdd}
           />
         )}
 
@@ -833,19 +1328,19 @@ export default function App() {
             label="Today"
             icon={<TodayIcon />}
             active={activeTab === 'today'}
-            onClick={() => setActiveTab('today')}
+            onClick={() => switchTab('today')}
           />
           <NavButton
             label="My Planner"
             icon={<PlannerIcon />}
             active={activeTab === 'planner'}
-            onClick={() => setActiveTab('planner')}
+            onClick={() => switchTab('planner')}
           />
           <NavButton
             label="Hub"
             icon={<HubIcon />}
             active={activeTab === 'hub'}
-            onClick={() => setActiveTab('hub')}
+            onClick={() => switchTab('hub')}
           />
           <button
             type="button"
@@ -865,26 +1360,59 @@ export default function App() {
       {quickAddOpen && (
         <QuickAddSheet
           defaultMinutes={profile.preferredSessionMinutes}
-          defaultVisibility={profile.defaultVisibility}
+          spaces={spaces}
           onClose={closeQuickAdd}
           onSave={handleQuickAddSave}
+          onOpenSpacesSettings={openSpacesSettings}
         />
       )}
 
-      {settingsOpen && (
+      {settingsModal && (
         <SettingsScreen
+          initialSection={settingsModal.section}
+          initialSelectedSpaceId={settingsModal.spaceId}
           status={loadState.status}
           errorMessage={loadState.error}
           isOnline={isOnline}
           profile={profile}
           user={user}
-          pendingSyncCount={pendingCount}
+          pendingSyncCount={queueSnapshot.pending}
           appVersion={appVersion}
+          spaces={spaces}
+          spacesStatus={spacesState.status}
+          spacesError={spacesState.error}
+          spaceActions={spaceActions}
+          onShowToast={showUndo}
           onClose={closeSettings}
           onRetry={handleRetry}
+          onRefreshSpaces={() => refreshSpaces()}
           onUpdateProfile={handleUpdateProfile}
           onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
           onSignOut={handleSignOut}
+        />
+      )}
+
+      {joinPrompt.open && (
+        <JoinSpaceSheet
+          initialCode={joinPrompt.code}
+          initialError={joinPrompt.error}
+          isDeepLink={joinPrompt.isDeepLink}
+          user={user}
+          isOnline={isOnline}
+          onClose={closeJoinPrompt}
+          onJoin={async (code) => {
+            const joined = await spaceActions.join(code)
+            setJoinPrompt({ open: false, code: '', error: '', isDeepLink: false })
+            setSettingsModal({
+              section: 'shared_spaces',
+              spaceId: joined?.id ?? null,
+            })
+          }}
+          onRequireAuth={(code) => {
+            spaceActions.rememberPendingJoin(code)
+            setJoinPrompt((prev) => ({ ...prev, open: false, code }))
+            setAuthModal('signin')
+          }}
         />
       )}
 
@@ -918,9 +1446,11 @@ function HubPlaceholderScreen({
   status,
   errorMessage,
   isOnline,
+  spaces = [],
   defaultVisibility,
   onRetry,
-  onOpenSettings,
+  onOpenSpaces,
+  onAddShared,
 }) {
   if (status === 'loading') {
     return (
@@ -946,6 +1476,13 @@ function HubPlaceholderScreen({
           <p className="screen-date">Shared Spaces</p>
           <h1 className="screen-title">Hub</h1>
         </div>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={() => onOpenSpaces(null)}
+        >
+          Manage Spaces
+        </button>
       </header>
 
       {!isOnline && (
@@ -975,28 +1512,79 @@ function HubPlaceholderScreen({
         </div>
       )}
 
-      <section className="card placeholder-card">
-        <span className="placeholder-icon" aria-hidden="true">
-          <HubIcon />
-        </span>
-        <h2 className="empty-title">No Shared Spaces joined yet</h2>
-        <p className="empty-body">
-          Coordinate project meetings and group availability with blockmates in Phase 2 — without exposing private task titles.
-        </p>
-        <p className="placeholder-meta">
-          Default sharing in My Place:{' '}
-          <strong>
-            {defaultVisibility === 'private'
-              ? '🔒 Private'
-              : defaultVisibility === 'details'
-                ? '👁 Details'
-                : '🕒 Busy Only'}
-          </strong>
-        </p>
-        <button type="button" className="btn btn-secondary btn-block" onClick={onOpenSettings}>
-          Review sharing defaults in My Place
-        </button>
-      </section>
+      {spaces.length === 0 ? (
+        <section className="card placeholder-card">
+          <span className="placeholder-icon" aria-hidden="true">
+            <HubIcon />
+          </span>
+          <h2 className="empty-title">No Shared Spaces joined yet</h2>
+          <p className="empty-body">
+            Create a Space for your project group or join with a 6-character code — Busy Only privacy keeps private task titles hidden.
+          </p>
+          <p className="placeholder-meta">
+            Default sharing in My Place:{' '}
+            <strong>
+              {defaultVisibility === 'private'
+                ? '🔒 Private'
+                : defaultVisibility === 'details'
+                  ? '👁 Details'
+                  : '🕒 Busy Only'}
+            </strong>
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary btn-block"
+            onClick={() => onOpenSpaces(null)}
+          >
+            <span aria-hidden="true">+</span> Create or Join a Space
+          </button>
+        </section>
+      ) : (
+        <section className="card section" aria-labelledby="hub-spaces-ready">
+          <div className="section-head">
+            <h2 id="hub-spaces-ready" className="section-title">
+              Your Shared Spaces ({spaces.length})
+            </h2>
+          </div>
+          <div className="space-strip">
+            {spaces.map((space) => (
+              <button
+                key={space.id}
+                type="button"
+                className="space-selector-pill"
+                onClick={() => onOpenSpaces(space.id)}
+              >
+                <span
+                  className="theme-swatch"
+                  style={{ backgroundColor: themeSwatch(space.theme) }}
+                  aria-hidden="true"
+                />
+                <span aria-hidden="true">{space.emoji}</span>
+                <span className="space-selector-name">{space.name}</span>
+                <span className="badge">
+                  <span aria-hidden="true">{space.isAdmin ? '🛡️' : '👤'}</span>{' '}
+                  {space.memberCount}/{space.memberCap}
+                </span>
+              </button>
+            ))}
+          </div>
+          <p className="qa-hint">
+            Publish any task via its 🔒 / 🕒 / 👥 pill in Today, My Planner, or Quick Add. Tap a Space above to copy its invite link or manage members.
+          </p>
+          <div className="two-col">
+            <button type="button" className="btn btn-primary" onClick={onAddShared}>
+              <span aria-hidden="true">+</span> Add & Share
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => onOpenSpaces(spaces[0]?.id ?? null)}
+            >
+              Invite Friends
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   )
 }
