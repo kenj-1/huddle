@@ -1,0 +1,309 @@
+/* =========================================================================
+   Huddle — Design tokens (plain CSS variables)
+   - 4 themes: sage (default), slate, sand, night. All text pairs ≥ 4.5:1 (WCAG AA).
+   - 2 density modes: cozy (default), compact. Touch targets stay ≥ 48px in both.
+   - Mobile-first 390px baseline, 100dvh shell, env(safe-area-inset-*) padding.
+   - Motion: 150–250ms, transform + opacity ONLY. No backdrop-blur, minimal shadows.
+   ========================================================================= */
+
+/* ---------- Theme: Sage (default) ---------- */
+:root,
+[data-theme='sage'] {
+  color-scheme: light;
+  --color-bg: #f4f7f2;
+  --color-surface: #ffffff;
+  --color-surface-2: #e8efe5;
+  --color-text: #1b2a1f; /* 14.0:1 on bg */
+  --color-text-muted: #4a5a4e; /* 6.8:1 on bg, 7.3:1 on surface */
+  --color-border: #c9d6c6; /* decorative only */
+  --color-border-strong: #6b7d6e; /* ≥3:1 for control outlines */
+  --color-primary: #2e6f40; /* 6.1:1 with white */
+  --color-on-primary: #ffffff;
+  --color-primary-text: #24583a; /* primary-colored text on bg/accent-soft */
+  --color-accent-soft: #dcebdf;
+  --color-focus: #1d4f2b;
+  --color-inverse-bg: #1b2a1f;
+  --color-inverse-text: #f4f7f2;
+  --color-inverse-action: #a8dcb6; /* 9.6:1 on inverse-bg */
+  --color-backdrop: rgb(10 20 14 / 0.45);
+  --theme-color: #2e6f40;
+}
+
+/* ---------- Theme: Slate ---------- */
+[data-theme='slate'] {
+  color-scheme: light;
+  --color-bg: #f3f5f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #e6eaf0;
+  --color-text: #17202b;
+  --color-text-muted: #4a5565; /* 6.9:1 on bg */
+  --color-border: #c8d0db;
+  --color-border-strong: #687486;
+  --color-primary: #33526e; /* 8.2:1 with white */
+  --color-on-primary: #ffffff;
+  --color-primary-text: #2b4760;
+  --color-accent-soft: #dde6f0;
+  --color-focus: #23394d;
+  --color-inverse-bg: #17202b;
+  --color-inverse-text: #f3f5f8;
+  --color-inverse-action: #a9c8f0;
+  --color-backdrop: rgb(10 16 24 / 0.45);
+  --theme-color: #33526e;
+}
+
+/* ---------- Theme: Sand ---------- */
+[data-theme='sand'] {
+  color-scheme: light;
+  --color-bg: #f8f4ec;
+  --color-surface: #fffdf8;
+  --color-surface-2: #efe7d8;
+  --color-text: #2b2116;
+  --color-text-muted: #5c4e3d; /* 7.3:1 on bg */
+  --color-border: #ddd0bb;
+  --color-border-strong: #7f6d56;
+  --color-primary: #7a4e1f; /* 7.1:1 with white */
+  --color-on-primary: #ffffff;
+  --color-primary-text: #6b441a;
+  --color-accent-soft: #f1e3cc;
+  --color-focus: #5a3914;
+  --color-inverse-bg: #2b2116;
+  --color-inverse-text: #f8f4ec;
+  --color-inverse-action: #f2c46b;
+  --color-backdrop: rgb(30 20 10 / 0.45);
+  --theme-color: #7a4e1f;
+}
+
+/* ---------- Shared light badge/notice colors (multi-cue: icon + label + color) ---------- */
+:root {
+  --badge-confirmed-bg: #dcebdf;
+  --badge-confirmed-fg: #1d4f2b; /* 7.9:1 */
+  --badge-maybe-bg: #fdf1d8;
+  --badge-maybe-fg: #7a4f00; /* 6.1:1 — amber, never red */
+  --badge-started-bg: #e3ecf8;
+  --badge-started-fg: #1f4e8c; /* 7.0:1 */
+  --badge-carried-bg: #ebe8f3;
+  --badge-carried-fg: #4b3f72; /* 7.7:1 — calm lavender, never "OVERDUE" red */
+  --notice-info-bg: #e3ecf8;
+  --notice-info-fg: #1f4e8c;
+  --notice-warn-bg: #fdf1d8;
+  --notice-warn-fg: #7a4f00;
+}
+
+/* ---------- Theme: Night ---------- */
+[data-theme='night'] {
+  color-scheme: dark;
+  --color-bg: #121714;
+  --color-surface: #1b221d;
+  --color-surface-2: #252e28;
+  --color-text: #e8efe9; /* 14.9:1 on bg */
+  --color-text-muted: #a9b8ad; /* 7.8:1 on surface */
+  --color-border: #313b34;
+  --color-border-strong: #7d8c81;
+  --color-primary: #7fc492;
+  --color-on-primary: #0d1f12; /* 8.7:1 on primary */
+  --color-primary-text: #a8dcb6;
+  --color-accent-soft: #1f3326;
+  --color-focus: #a8dcb6;
+  --color-inverse-bg: #e8efe9;
+  --color-inverse-text: #121714;
+  --color-inverse-action: #1f5c33; /* 6.8:1 on inverse-bg */
+  --color-backdrop: rgb(0 0 0 / 0.6);
+  --theme-color: #121714;
+
+  --badge-confirmed-bg: #1f3326;
+  --badge-confirmed-fg: #a8dcb6;
+  --badge-maybe-bg: #3a2f17;
+  --badge-maybe-fg: #f2c46b;
+  --badge-started-bg: #1a2a40;
+  --badge-started-fg: #a9c8f0;
+  --badge-carried-bg: #2b2640;
+  --badge-carried-fg: #c9bff0;
+  --notice-info-bg: #1a2a40;
+  --notice-info-fg: #a9c8f0;
+  --notice-warn-bg: #3a2f17;
+  --notice-warn-fg: #f2c46b;
+}
+
+/* ---------- Scale, layout, density, motion ---------- */
+:root {
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem; /* 16px, scales with user font settings */
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.375rem;
+  --font-size-2xl: 1.75rem;
+  --line-height: 1.5;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Density-aware rhythm tokens (default: cozy) */
+  --card-pad: 16px;
+  --screen-gap: 16px;
+  --list-gap: 12px;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  --touch-min: 48px; /* 48dp minimum hit area — never reduced in compact mode */
+  --layout-width: 390px; /* design baseline */
+  --layout-max: 480px; /* comfortable cap on larger phones / desktop preview */
+  --nav-height: 64px;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 250ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --transition-motion: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+
+  --shadow-sheet: 0 -2px 12px rgb(0 0 0 / 0.12);
+
+  --z-header: 15;
+  --z-nav: 20;
+  --z-settings: 25;
+  --z-toast: 35;
+  --z-sheet: 40;
+}
+
+[data-density='compact'] {
+  --card-pad: 12px;
+  --screen-gap: 12px;
+  --list-gap: 8px;
+}
+
+/* ---------- Base ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height);
+  color: var(--color-text);
+  background: var(--color-bg);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Mobile shell ---------- */
+.app-shell {
+  width: 100%;
+  max-width: var(--layout-max);
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.app-main {
+  flex: 1;
+  padding: var(--space-2) var(--space-4) calc(var(--nav-height) + var(--safe-bottom) + var(--space-5));
+}
+
+.touch-target {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+/* ---------- Motion primitives (transform/opacity only, 150–250ms) ---------- */
+@keyframes huddle-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes huddle-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes huddle-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
