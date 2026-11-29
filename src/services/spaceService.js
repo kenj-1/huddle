@@ -12,6 +12,7 @@
  *   so signed-out or offline users still experience all 5 UI states without crashes.
  */
 import { getNeonClient, isNeonConfigured, neon } from './neonClient.js'
+import { normalizeClockTime } from '../utils/dates.js'
 import { readJSON, STORAGE_KEYS, writeJSON } from '../utils/storage.js'
 import {
   clampMemberCap,
@@ -260,6 +261,8 @@ export function normalizeRosterMember(row = {}, space = null) {
     emoji: String(row.emoji ?? row.plate_emoji ?? row.avatar_emoji ?? '🙂').trim() || '🙂',
     role,
     autoBusyClasses: asBool(row.auto_busy_classes ?? row.autoBusyClasses, true),
+    sleepStart: normalizeClockTime(row.sleep_start ?? row.sleepStart, '23:00'),
+    sleepEnd: normalizeClockTime(row.sleep_end ?? row.sleepEnd, '07:00'),
     statusTag: row.status_tag ?? row.statusTag ?? null,
     joinedAt: row.joined_at ?? row.joinedAt ?? row.created_at ?? null,
     isMe: Boolean(activeUserId && userId === activeUserId),
@@ -740,24 +743,59 @@ export async function deleteSpace(spaceId) {
   writeSpacesCache(readSpacesCache().filter((s) => s.id !== String(spaceId)))
 }
 
+function readScopedListCache(storageKey, spaceId) {
+  const cache = readJSON(storageKey, {})
+  const key = sessionUserId ?? LOCAL_PREVIEW_USER_ID
+  const entry = cache && typeof cache === 'object' ? cache[spaceId] : null
+  return entry && entry.userId === key && Array.isArray(entry.rows) ? entry.rows : []
+}
+
+function writeScopedListCache(storageKey, spaceId, rows) {
+  const cache = readJSON(storageKey, {})
+  const next = cache && typeof cache === 'object' ? { ...cache } : {}
+  next[spaceId] = {
+    userId: sessionUserId ?? LOCAL_PREVIEW_USER_ID,
+    savedAt: new Date().toISOString(),
+    rows: Array.isArray(rows) ? rows : [],
+  }
+  const keys = Object.keys(next)
+  if (keys.length > 12) for (const key of keys.slice(0, keys.length - 12)) delete next[key]
+  writeJSON(storageKey, next)
+}
+
 /** RPC `get_space_hub_feed({ p_space_id })` — shared items (`busy_only` rows arrive title-less from DB). */
 export async function getHubFeed(spaceId) {
-  if (!canUseSpacesCloud() || isLocalPreviewSpace(spaceId)) return []
-  const { data, error } = await neon.rpc('get_space_hub_feed', { p_space_id: spaceId })
+  const sid = String(spaceId || '')
+  if (!sid) return []
+  if (!canUseSpacesCloud() || isLocalPreviewSpace(sid)) {
+    return readScopedListCache(STORAGE_KEYS.hubFeedCache, sid)
+  }
+  const { data, error } = await neon.rpc('get_space_hub_feed', { p_space_id: sid })
   if (error) throw friendlySpaceError(error, 'We couldn’t load this Hub right now.')
-  return Array.isArray(data) ? data : []
+  const rows = Array.isArray(data) ? data : []
+  writeScopedListCache(STORAGE_KEYS.hubFeedCache, sid, rows)
+  return rows
 }
 
 /** RPC `get_space_busy_classes({ p_space_id })` — anonymous Auto-Busy class blocks for opted-in members. */
 export async function getHubBusyClasses(spaceId) {
-  if (!canUseSpacesCloud() || isLocalPreviewSpace(spaceId)) return []
-  const { data, error } = await neon.rpc('get_space_busy_classes', { p_space_id: spaceId })
+  const sid = String(spaceId || '')
+  if (!sid) return []
+  if (!canUseSpacesCloud() || isLocalPreviewSpace(sid)) {
+    return readScopedListCache(STORAGE_KEYS.hubBusyCache, sid)
+  }
+  const { data, error } = await neon.rpc('get_space_busy_classes', { p_space_id: sid })
   if (error) throw friendlySpaceError(error, 'We couldn’t load busy class blocks.')
-  return Array.isArray(data) ? data : []
+  const rows = Array.isArray(data) ? data : []
+  writeScopedListCache(STORAGE_KEYS.hubBusyCache, sid, rows)
+  return rows
 }
 
 /** RPC `toggle_pin_space_task({ p_task_id, p_pinned })` — Space Admins pin group events. */
 export async function togglePinTask(taskId, isPinned) {
+  if (!sessionUserId || !isNeonConfigured()) {
+    return { id: taskId, is_pinned: Boolean(isPinned) }
+  }
   requireCloud('pin Hub items')
   const { data, error } = await neon.rpc('toggle_pin_space_task', {
     p_task_id: taskId,
