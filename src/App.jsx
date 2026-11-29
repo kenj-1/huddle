@@ -3,6 +3,7 @@ import AuthSheet from './components/AuthSheet'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
 import UndoToast from './components/UndoToast'
+import HubScreen from './screens/HubScreen'
 import MyPlannerScreen from './screens/MyPlannerScreen'
 import SettingsScreen from './screens/SettingsScreen'
 import TodayScreen from './screens/TodayScreen'
@@ -57,7 +58,6 @@ import {
   isValidInviteCode,
   normalizeShare,
   sameShare,
-  themeSwatch,
 } from './utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from './utils/storage'
 import {
@@ -170,7 +170,7 @@ export default function App() {
     error: null,
   }))
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [quickAddModal, setQuickAddModal] = useState({ open: false, prefill: null })
   const [settingsModal, setSettingsModal] = useState(null) // null | { section: 'my_place' | 'shared_spaces', spaceId?: string }
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
   const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
@@ -803,7 +803,11 @@ export default function App() {
     move: (taskId, { dueAt, hasTime, label }) => {
       const task = findTask(taskId)
       if (task) {
-        applyTaskPatch(taskId, { dueAt, hasTime, status: 'open' }, `Moved to ${label}.`)
+        applyTaskPatch(
+          taskId,
+          { dueAt, hasTime, scheduledStart: null, scheduledEnd: null, status: 'open' },
+          `Moved to ${label}.`,
+        )
       }
     },
     drop: (taskId) => {
@@ -1084,8 +1088,15 @@ export default function App() {
     },
   }
 
-  const openQuickAdd = () => setQuickAddOpen(true)
-  const closeQuickAdd = useCallback(() => setQuickAddOpen(false), [])
+  const openQuickAdd = useCallback((prefillOrEvent = null) => {
+    const isPlainPrefill =
+      prefillOrEvent &&
+      typeof prefillOrEvent === 'object' &&
+      !('nativeEvent' in prefillOrEvent) &&
+      !('target' in prefillOrEvent)
+    setQuickAddModal({ open: true, prefill: isPlainPrefill ? prefillOrEvent : null })
+  }, [])
+  const closeQuickAdd = useCallback(() => setQuickAddModal({ open: false, prefill: null }), [])
   const openSettings = useCallback(
     (section = 'my_place', spaceId = null) => setSettingsModal({ section, spaceId }),
     [],
@@ -1300,15 +1311,23 @@ export default function App() {
         )}
 
         {activeTab === 'hub' && (
-          <HubPlaceholderScreen
-            status={loadState.status}
-            errorMessage={loadState.error}
+          <HubScreen
+            appStatus={loadState.status}
             isOnline={isOnline}
+            user={user}
+            profile={profile}
             spaces={spaces}
-            defaultVisibility={profile.defaultVisibility}
-            onRetry={handleRetry}
+            spacesStatus={spacesState.status}
+            spacesError={spacesState.error}
+            myTasks={tasks}
+            myCommitments={commitments}
+            spaceActions={spaceActions}
+            taskActions={taskActions}
             onOpenSpaces={(spaceId) => openSettings('shared_spaces', spaceId)}
-            onAddShared={openQuickAdd}
+            onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
+            onOpenQuickAdd={openQuickAdd}
+            onShowToast={showUndo}
+            onRefreshSpaces={() => refreshSpaces()}
           />
         )}
 
@@ -1357,10 +1376,11 @@ export default function App() {
         </div>
       </nav>
 
-      {quickAddOpen && (
+      {quickAddModal.open && (
         <QuickAddSheet
           defaultMinutes={profile.preferredSessionMinutes}
           spaces={spaces}
+          prefill={quickAddModal.prefill}
           onClose={closeQuickAdd}
           onSave={handleQuickAddSave}
           onOpenSpacesSettings={openSpacesSettings}
@@ -1439,153 +1459,6 @@ function NavButton({ label, icon, active, onClick }) {
       <span className="nav-icon">{icon}</span>
       <span>{label}</span>
     </button>
-  )
-}
-
-function HubPlaceholderScreen({
-  status,
-  errorMessage,
-  isOnline,
-  spaces = [],
-  defaultVisibility,
-  onRetry,
-  onOpenSpaces,
-  onAddShared,
-}) {
-  if (status === 'loading') {
-    return (
-      <div className="screen" aria-busy="true">
-        <header className="screen-header">
-          <div>
-            <p className="screen-date">Shared Spaces</p>
-            <h1 className="screen-title">Hub</h1>
-          </div>
-        </header>
-        <p className="visually-hidden" role="status">
-          Loading Hub…
-        </p>
-        <div className="skeleton skeleton-card" aria-hidden="true" />
-      </div>
-    )
-  }
-
-  return (
-    <div className="screen">
-      <header className="screen-header">
-        <div>
-          <p className="screen-date">Shared Spaces</p>
-          <h1 className="screen-title">Hub</h1>
-        </div>
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={() => onOpenSpaces(null)}
-        >
-          Manage Spaces
-        </button>
-      </header>
-
-      {!isOnline && (
-        <div className="notice notice-offline" role="status">
-          <span className="notice-icon" aria-hidden="true">
-            ☁︎
-          </span>
-          <div>
-            <p className="notice-title">You’re offline</p>
-            <p>Shared Hub Spaces will refresh when your connection returns.</p>
-          </div>
-        </div>
-      )}
-
-      {status === 'error' && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-icon" aria-hidden="true">
-            ⟳
-          </span>
-          <div>
-            <p className="notice-title">Couldn’t reach Hub right now</p>
-            <p>{errorMessage || 'Try again once connected.'}</p>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
-              Try again
-            </button>
-          </div>
-        </div>
-      )}
-
-      {spaces.length === 0 ? (
-        <section className="card placeholder-card">
-          <span className="placeholder-icon" aria-hidden="true">
-            <HubIcon />
-          </span>
-          <h2 className="empty-title">No Shared Spaces joined yet</h2>
-          <p className="empty-body">
-            Create a Space for your project group or join with a 6-character code — Busy Only privacy keeps private task titles hidden.
-          </p>
-          <p className="placeholder-meta">
-            Default sharing in My Place:{' '}
-            <strong>
-              {defaultVisibility === 'private'
-                ? '🔒 Private'
-                : defaultVisibility === 'details'
-                  ? '👁 Details'
-                  : '🕒 Busy Only'}
-            </strong>
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary btn-block"
-            onClick={() => onOpenSpaces(null)}
-          >
-            <span aria-hidden="true">+</span> Create or Join a Space
-          </button>
-        </section>
-      ) : (
-        <section className="card section" aria-labelledby="hub-spaces-ready">
-          <div className="section-head">
-            <h2 id="hub-spaces-ready" className="section-title">
-              Your Shared Spaces ({spaces.length})
-            </h2>
-          </div>
-          <div className="space-strip">
-            {spaces.map((space) => (
-              <button
-                key={space.id}
-                type="button"
-                className="space-selector-pill"
-                onClick={() => onOpenSpaces(space.id)}
-              >
-                <span
-                  className="theme-swatch"
-                  style={{ backgroundColor: themeSwatch(space.theme) }}
-                  aria-hidden="true"
-                />
-                <span aria-hidden="true">{space.emoji}</span>
-                <span className="space-selector-name">{space.name}</span>
-                <span className="badge">
-                  <span aria-hidden="true">{space.isAdmin ? '🛡️' : '👤'}</span>{' '}
-                  {space.memberCount}/{space.memberCap}
-                </span>
-              </button>
-            ))}
-          </div>
-          <p className="qa-hint">
-            Publish any task via its 🔒 / 🕒 / 👥 pill in Today, My Planner, or Quick Add. Tap a Space above to copy its invite link or manage members.
-          </p>
-          <div className="two-col">
-            <button type="button" className="btn btn-primary" onClick={onAddShared}>
-              <span aria-hidden="true">+</span> Add & Share
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => onOpenSpaces(spaces[0]?.id ?? null)}
-            >
-              Invite Friends
-            </button>
-          </div>
-        </section>
-      )}
-    </div>
   )
 }
 

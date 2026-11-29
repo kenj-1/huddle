@@ -2086,3 +2086,492 @@ textarea.text-input {
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
+
+/* =========================================================================
+   Phase 2B — Mobile Calendar View, Live Hub Planner & Find a Common Time
+   ========================================================================= */
+
+/* ---------- 3-column segmented switcher (My Planner) ---------- */
+.segmented-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.segmented-3 .segmented-btn {
+  padding: 0 var(--space-2);
+}
+
+/* ---------- MobileCalendarView (390px-first Week & Month) ---------- */
+.calendar-card {
+  padding: var(--space-3) var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.cal-mode-toggle {
+  flex: 1;
+  max-width: 220px;
+}
+
+.cal-today-pill {
+  flex: none;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.cal-today-pill:active {
+  transform: scale(0.96);
+}
+
+.cal-today-pill.is-current {
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+  color: var(--color-primary-text);
+}
+
+.cal-period-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.cal-nav-btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-weight: 750;
+}
+
+.cal-period-label {
+  font-size: var(--font-size-base);
+  font-weight: 800;
+  text-align: center;
+}
+
+.cal-week-strip,
+.cal-month-grid,
+.cal-dow-header {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.cal-dow-header {
+  padding-bottom: 2px;
+}
+
+.cal-dow-cell {
+  text-align: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.cal-day-cell {
+  position: relative;
+  min-height: var(--touch-min);
+  padding: 4px 2px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+
+.cal-day-cell:active {
+  transform: scale(0.94);
+}
+
+.cal-week-cell {
+  min-height: 64px;
+}
+
+.cal-dow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.cal-day-num {
+  font-size: var(--font-size-sm);
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.cal-day-cell.is-outside {
+  color: var(--color-text-muted);
+  background: transparent;
+}
+
+.cal-day-cell.is-outside .cal-day-num {
+  font-weight: 500;
+}
+
+.cal-day-cell.is-today {
+  border-color: var(--color-border-strong);
+}
+
+.cal-day-cell.is-pinned {
+  border-width: 2px;
+  border-color: var(--cal-accent, var(--color-primary));
+}
+
+.cal-day-cell.is-selected {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+  opacity: 1;
+}
+
+.cal-day-cell.is-selected .cal-dow {
+  color: var(--color-on-primary);
+}
+
+.cal-dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 6px;
+}
+
+.cal-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.cal-dot-event {
+  border-radius: 50%;
+  background: var(--cal-accent, var(--color-primary));
+}
+
+.cal-dot-busy {
+  border-radius: 1.5px;
+  background: var(--color-text-muted);
+}
+
+.cal-day-cell.is-selected .cal-dot-event,
+.cal-day-cell.is-selected .cal-dot-busy {
+  background: var(--color-on-primary);
+}
+
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding-top: 2px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.cal-pin-ring-sample {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  border: 2px solid var(--cal-accent, var(--color-primary));
+}
+
+/* ---------- Live Hub Planner Screen ---------- */
+.hub-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+
+.hub-header-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hub-title-block {
+  min-width: 0;
+  flex: 1;
+}
+
+.hub-space-heading {
+  overflow-wrap: anywhere;
+}
+
+.hub-header-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hub-accent-bar {
+  height: 4px;
+  width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--hub-accent, var(--color-primary));
+}
+
+.hub-member-chip {
+  flex: 0 0 auto;
+  min-height: 54px;
+  max-width: 240px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.hub-member-chip:active {
+  transform: scale(0.97);
+}
+
+.hub-member-chip.is-selected {
+  border-width: 2px;
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+}
+
+.hub-member-emoji {
+  flex: none;
+  font-size: 1.2rem;
+}
+
+.hub-member-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.hub-member-name {
+  font-size: var(--font-size-sm);
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hub-member-cues {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.hub-autobusy-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+}
+
+/* ---------- Pinned Group Events Banner ---------- */
+.hub-pinned-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--color-accent-soft);
+  border: 2px solid var(--color-primary);
+}
+
+.hub-pinned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.hub-pinned-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.hub-pinned-jump {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch-min);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.hub-pinned-title {
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.hub-pinned-meta {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* ---------- Hub Agenda Cards (Share Details vs. Calm Busy Blocks) ---------- */
+.hub-event-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.hub-event-card.is-pinned {
+  border-width: 2px;
+  border-color: var(--color-primary);
+}
+
+.hub-item-owner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.hub-owner-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.hub-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border);
+}
+
+.hub-busy-card {
+  background: var(--color-surface-2);
+  border-style: dashed;
+  border-color: var(--color-border-strong);
+}
+
+.hub-busy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.hub-busy-label {
+  margin-top: 2px;
+  font-weight: 700;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.hub-busy-self-hint {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* ---------- CommonTimeSheet ---------- */
+.member-pick-chip {
+  flex: 0 0 auto;
+}
+
+.common-results {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.common-day-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.common-slot-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.common-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.common-slot-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.common-slot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.common-slot-time {
+  font-weight: 800;
+  font-size: var(--font-size-base);
+  color: var(--color-primary-text);
+}
+
+.common-slot-members {
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}

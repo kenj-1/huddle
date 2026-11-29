@@ -13,6 +13,8 @@ export const STORAGE_KEYS = {
   spacesCache: 'huddle.spacesCache.v1',
   localSpaces: 'huddle.localSpaces.v1',
   rosterCache: 'huddle.rosterCache.v1',
+  hubFeedCache: 'huddle.hubFeedCache.v1',
+  hubBusyCache: 'huddle.hubBusyCache.v1',
   pendingJoin: 'huddle.pendingJoin.v1',
   lastShareSpace: 'huddle.lastShareSpace.v1',
   selectedSpaceId: 'huddle.selectedSpaceId.v1',
