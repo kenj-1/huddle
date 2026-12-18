@@ -46,7 +46,7 @@ export default function MoveSheet({ task, onClose, onMove }) {
   const options = useMemo(() => buildMoveOptions(task, now), [task, now])
 
   const requestClose = useBackToClose(true, onClose, 'move-sheet')
-  useOverlayBehavior(requestClose, firstOptionRef)
+  useOverlayBehavior(requestClose, firstOptionRef, 'move-sheet')
 
   const choose = (option) => {
     onMove({

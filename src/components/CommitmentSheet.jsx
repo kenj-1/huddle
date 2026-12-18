@@ -27,7 +27,7 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
   const titleInputRef = useRef(null)
 
   const requestClose = useBackToClose(true, onClose, 'commitment-sheet')
-  useOverlayBehavior(requestClose, titleInputRef)
+  useOverlayBehavior(requestClose, titleInputRef, 'commitment-sheet')
 
   const toggleDay = (dow) => {
     if (isEditing) {

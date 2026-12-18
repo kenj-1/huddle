@@ -53,6 +53,16 @@ export function getNeonClient() {
   return clientInstance
 }
 
+/** Thin proxy so services can call `neon.rpc(fn, params)` or `neon.from(table)` cleanly. */
+export const neon = {
+  rpc(fnName, params = {}) {
+    return requireClient().rpc(fnName, params)
+  },
+  from(table) {
+    return requireClient().from(table)
+  },
+}
+
 function requireClient() {
   const client = getNeonClient()
   if (!client) {
@@ -301,9 +311,18 @@ export async function upsertRemoteTask(userId, task) {
   if (!userId) return null
   const client = requireClient()
   const row = toRemoteTaskRow(task, userId)
-  const { data, error } = await mutateWithColumnFallback('tasks', row, (payload) =>
+  let { data, error } = await mutateWithColumnFallback('tasks', row, (payload) =>
     client.from('tasks').upsert(payload, { onConflict: 'id' }).select().maybeSingle(),
   )
+  // If a linked Shared Space was deleted (or only existed in local preview), fall back to private so the task still saves.
+  if (error && (String(error.code) === '23503' || String(error.code) === '42501') && row.shared_space_id) {
+    const privateRow = { ...row, shared_space_id: null, visibility: 'private' }
+    const retry = await mutateWithColumnFallback('tasks', privateRow, (payload) =>
+      client.from('tasks').upsert(payload, { onConflict: 'id' }).select().maybeSingle(),
+    )
+    data = retry.data
+    error = retry.error
+  }
   if (error) throw friendlyError('We couldn’t sync that task right now.', error)
   return data
 }
@@ -363,37 +382,19 @@ export async function deleteRemoteCommitment(commitmentId) {
 }
 
 /**
- * Replays queued local mutations once signed in.
- * Returns any operations that could not be synced yet so nothing is lost.
+ * Executor map for `flushMutationQueue` (services/mutationQueue.js) covering Phase 1 entities.
+ * Keys are `${entity}:${action}`; each executor receives the queued item.
+ * Tasks always replay before subtasks (queue priority) so FK `task_id -> tasks.id` succeeds.
  */
-export async function flushSyncQueue(userId, queue) {
-  if (!userId || !Array.isArray(queue) || queue.length === 0) return []
-  const remaining = []
-
-  // Ensure tasks upsert before subtasks so FK `task_id -> tasks.id` always succeeds.
-  const priority = { profile: 0, task: 1, subtask: 2, commitment: 3 }
-  const ordered = [...queue].sort(
-    (a, b) => (priority[a.entity] ?? 9) - (priority[b.entity] ?? 9),
-  )
-
-  for (const item of ordered) {
-    try {
-      if (item.entity === 'profile' && item.payload) {
-        await updateRemoteProfile(userId, item.payload)
-      } else if (item.entity === 'task') {
-        if (item.action === 'delete') await deleteRemoteTask(item.recordId)
-        else if (item.payload) await upsertRemoteTask(userId, item.payload)
-      } else if (item.entity === 'subtask') {
-        if (item.action === 'delete') await deleteRemoteSubtask(item.recordId)
-        else if (item.payload) await upsertRemoteSubtask(userId, item.payload)
-      } else if (item.entity === 'commitment') {
-        if (item.action === 'delete') await deleteRemoteCommitment(item.recordId)
-        else if (item.payload) await upsertRemoteCommitment(userId, item.payload)
-      }
-      // Legacy Phase 1A queue entries ({ type: 'create'|'update'|'delete', taskId, task }) are safely ignored if empty
-    } catch {
-      remaining.push(item)
-    }
+export function buildCoreSyncExecutors(userId) {
+  if (!userId) return {}
+  return {
+    'profile:upsert': (item) => (item.payload ? updateRemoteProfile(userId, item.payload) : null),
+    'task:upsert': (item) => (item.payload ? upsertRemoteTask(userId, item.payload) : null),
+    'task:delete': (item) => deleteRemoteTask(item.recordId),
+    'subtask:upsert': (item) => (item.payload ? upsertRemoteSubtask(userId, item.payload) : null),
+    'subtask:delete': (item) => deleteRemoteSubtask(item.recordId),
+    'commitment:upsert': (item) => (item.payload ? upsertRemoteCommitment(userId, item.payload) : null),
+    'commitment:delete': (item) => deleteRemoteCommitment(item.recordId),
   }
-  return remaining
 }

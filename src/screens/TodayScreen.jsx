@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import MoveSheet from '../components/MoveSheet'
+import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
 import TaskDetailSheet from '../components/TaskDetailSheet'
 import {
   clockMinutesBetween,
@@ -26,7 +27,8 @@ import {
  * Zero-ceremony Today view.
  * - Surfaces today's active `recurring_commitments` cleanly alongside flexible tasks.
  * - Highlights ONE Suggested Next Action anchored to an Implementation Intention + 15m starter.
- * - Shows compact subtask progress bars and opens TaskDetailSheet to break tasks into steps.
+ * - Displays subtle multi-cue visibility badges (`🔒 Private`, `🕒 Busy · <Space>`, `👥 Shared · <Space>`);
+ *   tapping opens `ShareVisibilitySheet` and updates the single `tasks` row optimistically with 5s Undo.
  * - Mandatory 5 UI states: Empty · Loading (skeleton) · Offline · Error · Success/Undo.
  * - Anti-shame: no red, no "OVERDUE", no broken-streak counters.
  */
@@ -36,12 +38,14 @@ export default function TodayScreen({
   tasks,
   subtasks = [],
   commitments = [],
+  spaces = [],
   maxDailyMinutes = DAILY_CAPACITY_MINUTES,
   isOnline,
   showAuthBanner = false,
   onOpenAuth,
   onDismissAuthBanner,
   onOpenSchedule,
+  onOpenSpacesSettings,
   onRetry,
   onAdd,
   actions,
@@ -50,6 +54,7 @@ export default function TodayScreen({
   const [now, setNow] = useState(() => new Date())
   const [moveTargetId, setMoveTargetId] = useState(null)
   const [detailTaskId, setDetailTaskId] = useState(null)
+  const [shareTargetId, setShareTargetId] = useState(null)
 
   // Refresh "today" when the app returns to the foreground (event-driven, no polling).
   useEffect(() => {
@@ -73,6 +78,7 @@ export default function TodayScreen({
 
   const moveTarget = moveTargetId ? tasks.find((task) => task.id === moveTargetId) : null
   const detailTask = detailTaskId ? tasks.find((task) => task.id === detailTaskId) : null
+  const shareTarget = shareTargetId ? tasks.find((task) => task.id === shareTargetId) : null
   const detailSubtasks = useMemo(
     () => (detailTask ? subtasksForTask(subtasks, detailTask.id) : []),
     [detailTask, subtasks],
@@ -167,7 +173,10 @@ export default function TodayScreen({
                     <p className="schedule-title">{item.title}</p>
                     {(item.courseCode || item.location) && (
                       <p className="today-schedule-meta">
-                        {[item.courseCode && `# ${item.courseCode}`, item.location && `📍 ${item.location}`]
+                        {[
+                          item.courseCode && `# ${item.courseCode}`,
+                          item.location && `📍 ${item.location}`,
+                        ]
                           .filter(Boolean)
                           .join(' · ')}
                       </p>
@@ -193,11 +202,13 @@ export default function TodayScreen({
           <SuggestedCard
             task={plan.suggested}
             subtasks={subtasksForTask(subtasks, plan.suggested.id)}
+            spaces={spaces}
             todayCommitments={todayCommitments}
             now={now}
             actions={actions}
             onMoveRequest={setMoveTargetId}
             onOpenDetails={setDetailTaskId}
+            onShareRequest={setShareTargetId}
           />
 
           {plan.todayList.length > 0 && (
@@ -211,10 +222,12 @@ export default function TodayScreen({
                     key={task.id}
                     task={task}
                     subtasks={subtasksForTask(subtasks, task.id)}
+                    spaces={spaces}
                     now={now}
                     actions={actions}
                     onMoveRequest={setMoveTargetId}
                     onOpenDetails={setDetailTaskId}
+                    onShareRequest={setShareTargetId}
                   />
                 ))}
               </ul>
@@ -232,10 +245,12 @@ export default function TodayScreen({
                     key={task.id}
                     task={task}
                     subtasks={subtasksForTask(subtasks, task.id)}
+                    spaces={spaces}
                     now={now}
                     actions={actions}
                     onMoveRequest={setMoveTargetId}
                     onOpenDetails={setDetailTaskId}
+                    onShareRequest={setShareTargetId}
                   />
                 ))}
               </ul>
@@ -263,16 +278,31 @@ export default function TodayScreen({
         />
       )}
 
+      {shareTarget && (
+        <ShareVisibilitySheet
+          taskTitle={shareTarget.title}
+          visibility={shareTarget.visibility}
+          sharedSpaceId={shareTarget.sharedSpaceId}
+          spaces={spaces}
+          onClose={() => setShareTargetId(null)}
+          onSelect={(choice) => actions.updateShare(shareTarget.id, choice)}
+          onOpenSpacesSettings={onOpenSpacesSettings}
+        />
+      )}
+
       {detailTask && subtaskActions && (
         <TaskDetailSheet
           task={detailTask}
           subtasks={detailSubtasks}
+          spaces={spaces}
           onClose={() => setDetailTaskId(null)}
           onSaveTask={actions.edit}
+          onUpdateShare={actions.updateShare}
           onDropTask={actions.drop}
           onAddSubtask={subtaskActions.add}
           onToggleSubtask={subtaskActions.toggle}
           onDeleteSubtask={subtaskActions.remove}
+          onOpenSpacesSettings={onOpenSpacesSettings}
         />
       )}
     </div>
@@ -340,11 +370,11 @@ function CapacityBar({ plannedMinutes, commitmentMinutes, maxDailyMinutes }) {
   )
 }
 
-function TaskBadges({ task, now }) {
+function TaskBadges({ task, spaces, now, onShareRequest }) {
   const carried = isCarriedOver(task, now)
   const dueLabel = formatDue(task.dueAt, task.hasTime, now)
   return (
-    <div className="badge-row">
+    <div className="badge-row badge-row-align">
       {task.status === 'started' && (
         <span className="badge badge-started">
           <span aria-hidden="true">▶</span> In progress
@@ -369,6 +399,12 @@ function TaskBadges({ task, now }) {
         <span aria-hidden="true">⏱</span>{' '}
         {formatMinutes(task.estimatedMinutes || DEFAULT_ESTIMATE_MINUTES)}
       </span>
+      <ShareVisibilityPill
+        visibility={task.visibility}
+        sharedSpaceId={task.sharedSpaceId}
+        spaces={spaces}
+        onClick={() => onShareRequest?.(task.id)}
+      />
     </div>
   )
 }
@@ -443,11 +479,13 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
 function SuggestedCard({
   task,
   subtasks,
+  spaces,
   todayCommitments,
   now,
   actions,
   onMoveRequest,
   onOpenDetails,
+  onShareRequest,
 }) {
   const nextUnfinishedStep = subtasks.find((step) => !step.completed)
   return (
@@ -458,7 +496,7 @@ function SuggestedCard({
       <h2 id="suggested-title" className="suggested-title">
         {task.title}
       </h2>
-      <TaskBadges task={task} now={now} />
+      <TaskBadges task={task} spaces={spaces} now={now} onShareRequest={onShareRequest} />
       <SubtaskCompactBar subtasks={subtasks} />
 
       <div className="intention">
@@ -488,11 +526,20 @@ function SuggestedCard({
   )
 }
 
-function TaskRow({ task, subtasks, now, actions, onMoveRequest, onOpenDetails }) {
+function TaskRow({
+  task,
+  subtasks,
+  spaces,
+  now,
+  actions,
+  onMoveRequest,
+  onOpenDetails,
+  onShareRequest,
+}) {
   return (
     <li className="card">
       <p className="task-title">{task.title}</p>
-      <TaskBadges task={task} now={now} />
+      <TaskBadges task={task} spaces={spaces} now={now} onShareRequest={onShareRequest} />
       <SubtaskCompactBar subtasks={subtasks} />
       <TaskActions
         task={task}

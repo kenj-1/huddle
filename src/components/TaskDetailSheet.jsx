@@ -1,44 +1,57 @@
 import { useId, useRef, useState } from 'react'
+import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { combineDateAndTime, toDateInputValue, toTimeInputValue } from '../utils/dates'
-import { VISIBILITY_OPTIONS } from '../utils/profileModel'
+import { describeShare, normalizeShare } from '../utils/spaceModel'
 import { DEFAULT_COURSE, getSubtaskProgress } from '../utils/taskModel'
 
 const DURATION_OPTIONS = [15, 25, 45, 60, 90]
 
 /**
- * Mobile bottom sheet to edit a task or break it into subtasks (WBS 1.3.3).
+ * Mobile bottom sheet to edit a task, flip Hub privacy, or break it into subtasks (WBS 1.3.3 & 2.1.2).
  * - Hooked into browser history (`popstate`) via `useBackToClose` for Android Back.
  * - Endowed Progress rule: Adding the first subtask automatically creates & pre-checks
  *   Step 1 ("Plan captured") before the user's custom step!
+ * - Single-record Push-to-Share: displays the multi-cue visibility pill to flip privacy anytime.
  */
 export default function TaskDetailSheet({
   task,
   subtasks,
+  spaces = [],
   onClose,
   onSaveTask,
+  onUpdateShare,
   onDropTask,
   onAddSubtask,
   onToggleSubtask,
   onDeleteSubtask,
+  onOpenSpacesSettings,
 }) {
+  const initialShare = normalizeShare({
+    visibility: task.visibility,
+    sharedSpaceId: task.sharedSpaceId,
+  })
+
   const [title, setTitle] = useState(task.title)
   const [course, setCourse] = useState(task.course || '')
   const [dateValue, setDateValue] = useState(() => toDateInputValue(task.dueAt))
   const [timeValue, setTimeValue] = useState(() => toTimeInputValue(task.dueAt, task.hasTime))
   const [estimatedMinutes, setEstimatedMinutes] = useState(task.estimatedMinutes || 25)
   const [certainty, setCertainty] = useState(task.certainty || 'confirmed')
-  const [visibility, setVisibility] = useState(task.visibility || 'busy_only')
+  const [share, setShare] = useState(initialShare)
   const [notes, setNotes] = useState(task.notes || '')
   const [stepDraft, setStepDraft] = useState('')
+  const [shareSheetOpen, setShareSheetOpen] = useState(false)
 
   const titleId = useId()
   const stepInputRef = useRef(null)
 
-  const requestClose = useBackToClose(true, onClose, 'task-detail')
-  useOverlayBehavior(requestClose, stepInputRef)
+  const overlayKey = 'task-detail'
+  const requestClose = useBackToClose(true, onClose, overlayKey)
+  useOverlayBehavior(requestClose, stepInputRef, overlayKey)
 
   const progress = getSubtaskProgress(subtasks)
+  const shareDescription = describeShare(share, spaces)
 
   const handleAddStep = (event) => {
     event.preventDefault()
@@ -50,6 +63,12 @@ export default function TaskDetailSheet({
     onAddSubtask(task.id, trimmed)
     setStepDraft('')
     stepInputRef.current?.focus()
+  }
+
+  const handleShareChange = (choice) => {
+    const nextShare = normalizeShare(choice)
+    setShare(nextShare)
+    onUpdateShare?.(task.id, choice)
   }
 
   const handleSaveDetails = (event) => {
@@ -64,7 +83,8 @@ export default function TaskDetailSheet({
       hasTime,
       estimatedMinutes,
       certainty,
-      visibility,
+      visibility: share.visibility,
+      sharedSpaceId: share.sharedSpaceId,
       notes: notes.trim(),
     })
     requestClose()
@@ -84,10 +104,34 @@ export default function TaskDetailSheet({
           <h2 id={titleId} className="sheet-title">
             Task & steps
           </h2>
-          <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close task details">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={requestClose}
+            aria-label="Close task details"
+          >
             <span aria-hidden="true">✕</span>
           </button>
         </header>
+
+        {/* Single-record Hub Privacy Pill (WBS 2.1.2) */}
+        <div className="detail-share-bar">
+          <div>
+            <p className="field-label" style={{ marginBottom: 2 }}>
+              Shared Space privacy
+            </p>
+            <p className="qa-hint" style={{ marginTop: 0 }}>
+              {shareDescription.full}
+            </p>
+          </div>
+          <ShareVisibilityPill
+            visibility={share.visibility}
+            sharedSpaceId={share.sharedSpaceId}
+            spaces={spaces}
+            onClick={() => setShareSheetOpen(true)}
+            showCaret
+          />
+        </div>
 
         {/* Subtask Breakdown (Endowed Progress) */}
         <div className="subtask-box">
@@ -274,50 +318,31 @@ export default function TaskDetailSheet({
             </div>
           </fieldset>
 
-          <div className="two-col">
-            <fieldset className="option-group">
-              <legend>Certainty</legend>
-              <div className="option-list">
-                <button
-                  type="button"
-                  className="option-btn"
-                  aria-pressed={certainty === 'confirmed'}
-                  onClick={() => setCertainty('confirmed')}
-                >
-                  ✓ Confirmed
-                </button>
-                <button
-                  type="button"
-                  className="option-btn"
-                  aria-pressed={certainty === 'maybe'}
-                  onClick={() => setCertainty('maybe')}
-                >
-                  ? Maybe
-                </button>
-              </div>
-            </fieldset>
-
-            <fieldset className="option-group">
-              <legend>Hub privacy</legend>
-              <div className="option-list">
-                {VISIBILITY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className="option-btn"
-                    aria-pressed={visibility === opt.id}
-                    onClick={() => setVisibility(opt.id)}
-                  >
-                    {opt.icon} {opt.label}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-          </div>
+          <fieldset className="option-group">
+            <legend>Certainty</legend>
+            <div className="option-list">
+              <button
+                type="button"
+                className="option-btn"
+                aria-pressed={certainty === 'confirmed'}
+                onClick={() => setCertainty('confirmed')}
+              >
+                ✓ Confirmed
+              </button>
+              <button
+                type="button"
+                className="option-btn"
+                aria-pressed={certainty === 'maybe'}
+                onClick={() => setCertainty('maybe')}
+              >
+                ? Maybe
+              </button>
+            </div>
+          </fieldset>
 
           <div>
             <label className="field-label" htmlFor={`${titleId}-notes`}>
-              Notes (private to you)
+              Notes (always private to you)
             </label>
             <textarea
               id={`${titleId}-notes`}
@@ -340,6 +365,21 @@ export default function TaskDetailSheet({
           </div>
         </form>
       </section>
+
+      {shareSheetOpen && (
+        <ShareVisibilitySheet
+          taskTitle={title.trim() || task.title}
+          visibility={share.visibility}
+          sharedSpaceId={share.sharedSpaceId}
+          spaces={spaces}
+          onClose={() => setShareSheetOpen(false)}
+          onSelect={handleShareChange}
+          onOpenSpacesSettings={() => {
+            onClose?.()
+            onOpenSpacesSettings?.()
+          }}
+        />
+      )}
     </div>
   )
 }

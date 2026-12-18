@@ -136,3 +136,85 @@ export function combineDateAndTime(dateValue, timeValue) {
   const combined = new Date(y, m - 1, d, hh, mm, 0, 0)
   return { dueAt: combined.toISOString(), hasTime }
 }
+
+/** Local YYYY-MM-DD key for calendar bucketing. */
+export function toDateKey(value) {
+  const date = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export function parseDateKey(dateKey) {
+  if (!dateKey || typeof dateKey !== 'string') return startOfDay(new Date())
+  const [y, m, d] = dateKey.split('-').map(Number)
+  if (!y || !m || !d) return startOfDay(new Date())
+  return new Date(y, m - 1, d, 0, 0, 0, 0)
+}
+
+/** Monday 00:00 of the week containing `date`. */
+export function startOfWeekMonday(date) {
+  const day = startOfDay(date)
+  const dow = day.getDay() // 0 Sun .. 6 Sat
+  const diffToMonday = dow === 0 ? -6 : 1 - dow
+  return addDays(day, diffToMonday)
+}
+
+/** 7 local Dates (Mon → Sun) for the week containing `anchorDate`. */
+export function buildWeekDays(anchorDate) {
+  const monday = startOfWeekMonday(anchorDate)
+  return Array.from({ length: 7 }, (_, idx) => addDays(monday, idx))
+}
+
+/** 35 or 42 Monday-first cells `{ date, dateKey, inMonth }` covering `year` and `month` (0–11). */
+export function buildMonthGrid(year, month) {
+  const firstOfMonth = new Date(year, month, 1, 0, 0, 0, 0)
+  const lastOfMonth = new Date(year, month + 1, 0, 0, 0, 0, 0)
+  const gridStart = startOfWeekMonday(firstOfMonth)
+  const totalDaysInSpan = Math.round((lastOfMonth - gridStart) / DAY_MS) + 1
+  const cellCount = totalDaysInSpan > 35 ? 42 : 35
+  return Array.from({ length: cellCount }, (_, idx) => {
+    const cellDate = addDays(gridStart, idx)
+    return {
+      date: cellDate,
+      dateKey: toDateKey(cellDate),
+      inMonth: cellDate.getMonth() === month && cellDate.getFullYear() === year,
+    }
+  })
+}
+
+export function formatMonthYearLabel(date) {
+  return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(date)
+}
+
+export function formatWeekRangeLabel(anchorDate) {
+  const monday = startOfWeekMonday(anchorDate)
+  const sunday = addDays(monday, 6)
+  const sameMonth = monday.getMonth() === sunday.getMonth()
+  const startFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(monday)
+  const endFmt = new Intl.DateTimeFormat(
+    undefined,
+    sameMonth ? { day: 'numeric' } : { month: 'short', day: 'numeric' },
+  ).format(sunday)
+  return `${startFmt} – ${endFmt}`
+}
+
+/** Converts minutes since 00:00 (e.g. 570) to "09:30". */
+export function minutesToClock(totalMinutes) {
+  const clamped = Math.max(0, Math.min(24 * 60, Math.round(Number(totalMinutes) || 0)))
+  const hh = String(Math.floor(clamped / 60) % 24).padStart(2, '0')
+  const mm = String(clamped % 60).padStart(2, '0')
+  return `${hh}:${mm}`
+}
+
+/** Converts "09:30" or "09:30:00" to minutes since 00:00 (570). */
+export function clockToMinutes(hhmm, fallback = 0) {
+  if (!hhmm || typeof hhmm !== 'string') return fallback
+  const match = hhmm.trim().match(/^(\d{1,2}):(\d{2})/)
+  if (!match) return fallback
+  const hh = Math.min(23, Math.max(0, Number(match[1])))
+  const mm = Math.min(59, Math.max(0, Number(match[2])))
+  return hh * 60 + mm
+}

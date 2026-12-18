@@ -1,4 +1,5 @@
 import { addDays, isSameDay, normalizeClockTime, startOfDay } from './dates.js'
+import { normalizeShare } from './spaceModel.js'
 
 export const DEFAULT_ESTIMATE_MINUTES = 25 // AGENTS.md smart default: 25m starter blocks
 export const STARTER_MINUTES = 15 // 10–20m Implementation Intention starter step
@@ -36,10 +37,14 @@ export function createLocalTask({
   notes = '',
   estimatedMinutes = DEFAULT_ESTIMATE_MINUTES,
   certainty = 'confirmed',
-  visibility = DEFAULT_VISIBILITY,
+  visibility = 'private',
+  sharedSpaceId = null,
+  scheduledStart = null,
+  scheduledEnd = null,
 }) {
   const stamp = new Date().toISOString()
   const cleanCourse = typeof course === 'string' && course.trim() ? course.trim() : null
+  const share = normalizeShare({ visibility, sharedSpaceId })
   return {
     id: newId(),
     title: String(title || '').trim() || 'Untitled task',
@@ -50,7 +55,11 @@ export function createLocalTask({
     estimatedMinutes: Number(estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: 'open',
-    visibility: ['private', 'busy_only', 'details'].includes(visibility) ? visibility : DEFAULT_VISIBILITY,
+    visibility: share.visibility,
+    sharedSpaceId: share.sharedSpaceId,
+    isPinned: false,
+    scheduledStart,
+    scheduledEnd,
     createdAt: stamp,
     updatedAt: stamp,
     completedAt: null,
@@ -86,7 +95,10 @@ export function normalizeRemoteTask(row) {
     estimatedMinutes: Number(row.estimated_minutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: row.certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: mapStatus(row.status),
-    visibility: row.visibility ?? DEFAULT_VISIBILITY,
+    ...normalizeShare({ visibility: row.visibility, sharedSpaceId: row.shared_space_id }),
+    isPinned: Boolean(row.is_pinned),
+    scheduledStart: row.scheduled_start ?? null,
+    scheduledEnd: row.scheduled_end ?? null,
     createdAt: row.created_at ?? null,
     updatedAt: row.updated_at ?? null,
     completedAt: row.completed_at ?? null,
@@ -94,8 +106,14 @@ export function normalizeRemoteTask(row) {
   }
 }
 
+/**
+ * Maps a UI task to a `tasks` row. Privacy-safe: a task without a Shared Space is always written as
+ * `private` with `shared_space_id = null`. `is_pinned` is intentionally omitted — only Space Admins
+ * change it via the `toggle_pin_space_task` RPC, so an owner's stale copy can never unpin it.
+ */
 export function toRemoteTaskRow(task, userId) {
   const cleanCourse = typeof task.course === 'string' && task.course.trim() ? task.course.trim() : null
+  const share = normalizeShare(task)
   return {
     id: isUuid(task.id) ? task.id : newId(),
     owner_id: userId,
@@ -109,7 +127,10 @@ export function toRemoteTaskRow(task, userId) {
     estimated_minutes: Number(task.estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: task.certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: task.status === 'open' ? 'todo' : task.status,
-    visibility: task.visibility || DEFAULT_VISIBILITY,
+    visibility: share.visibility,
+    shared_space_id: share.sharedSpaceId,
+    scheduled_start: task.scheduledStart || null,
+    scheduled_end: task.scheduledEnd || null,
     completed_at: task.completedAt || null,
     updated_at: task.updatedAt || new Date().toISOString(),
   }
