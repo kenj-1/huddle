@@ -28,8 +28,9 @@
 - **Anti-Shame Controls:** Never render red `"OVERDUE"` badges or broken-streak counters. Support 1-tap `Done`, `Move`, `Not doing this anymore`, and `Maybe / Confirmed` certainty toggles.
 - **Spaces & Smart Defaults:** Group `My Place` and `Shared Spaces` under Settings with low-friction defaults pre-loaded (`Busy Only` sharing, `Level 1 Soft` reminder roughness, 25m starter blocks).
 
-## 5. Git Branching & Release Workflow (Permanent)
-- **`main`:** Production-ready code only (auto-deployed to Cloudflare Pages). **Never commit directly to `main`.**
-- **`develop`:** Integration branch for completed vertical slices and pre-release Integration QA.
-- **`feature/<name>`:** Vertical slice branches created from `develop` and merged back into `develop` via Pull Request. **Keep merged feature branches intact** (do not delete them after merging).
+## 5. Branching, Commit & Release Convention (Permanent)
+- **Permanent branches:** `main` (production-ready code only, auto-deployed to Cloudflare Pages; **never commit directly to `main`**) and `develop` (integration branch for completed vertical slices and pre-release Integration QA).
+- **Conventional Branching:** `<type>/<kebab-name>` — `feature/`, `fix/`, `hotfix/`, `refactor/`, `docs/`, `chore/`, `release/`.
+- **Branch reuse:** Reuse phase/track branches (e.g., `feature/phase-3-ai-parser`, `fix/bug-fixes`) with GitHub **Create a merge commit** (not squash) and sync from `develop` before adding new work. Keep merged branches intact (do not delete them after merging).
+- **Conventional Commits:** Every commit must specify what changed using `<type>(<scope>): <summary>` (e.g., `feat(ai): add Paste-to-JSON review preview`, `fix(hub): prevent duplicate event render`).
 - **Releases:** Once `develop` passes Integration QA, open a Release Pull Request (`develop` → `main`) to ship to production.
