@@ -27,3 +27,9 @@
 - **Endowed Progress:** Breaking a task into subtasks automatically creates and pre-checks Step 1 (`"Plan captured"`).
 - **Anti-Shame Controls:** Never render red `"OVERDUE"` badges or broken-streak counters. Support 1-tap `Done`, `Move`, `Not doing this anymore`, and `Maybe / Confirmed` certainty toggles.
 - **Spaces & Smart Defaults:** Group `My Place` and `Shared Spaces` under Settings with low-friction defaults pre-loaded (`Busy Only` sharing, `Level 1 Soft` reminder roughness, 25m starter blocks).
+
+## 5. Git Branching & Release Workflow (Permanent)
+- **`main`:** Production-ready code only (auto-deployed to Cloudflare Pages). **Never commit directly to `main`.**
+- **`develop`:** Integration branch for completed vertical slices and pre-release Integration QA.
+- **`feature/<name>`:** Vertical slice branches created from `develop` and merged back into `develop` via Pull Request. **Keep merged feature branches intact** (do not delete them after merging).
+- **Releases:** Once `develop` passes Integration QA, open a Release Pull Request (`develop` → `main`) to ship to production.
