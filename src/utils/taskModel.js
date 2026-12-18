@@ -35,6 +35,7 @@ export function createLocalTask({
   hasTime = false,
   course = null,
   notes = '',
+  starterStepText = '',
   estimatedMinutes = DEFAULT_ESTIMATE_MINUTES,
   certainty = 'confirmed',
   visibility = 'private',
@@ -44,6 +45,7 @@ export function createLocalTask({
 }) {
   const stamp = new Date().toISOString()
   const cleanCourse = typeof course === 'string' && course.trim() ? course.trim() : null
+  const cleanStarter = typeof starterStepText === 'string' ? starterStepText.trim() : ''
   const share = normalizeShare({ visibility, sharedSpaceId })
   return {
     id: newId(),
@@ -52,6 +54,7 @@ export function createLocalTask({
     hasTime: Boolean(hasTime),
     course: cleanCourse,
     notes: typeof notes === 'string' ? notes.trim() : '',
+    starterStepText: cleanStarter,
     estimatedMinutes: Number(estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: 'open',
@@ -92,6 +95,12 @@ export function normalizeRemoteTask(row) {
     hasTime,
     course: typeof rawCourse === 'string' && rawCourse.trim() ? rawCourse.trim() : null,
     notes: typeof row.notes === 'string' ? row.notes : typeof row.description === 'string' ? row.description : '',
+    starterStepText:
+      typeof row.starter_step_text === 'string'
+        ? row.starter_step_text.trim()
+        : typeof row.starterStepText === 'string'
+          ? row.starterStepText.trim()
+          : '',
     estimatedMinutes: Number(row.estimated_minutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: row.certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: mapStatus(row.status),
@@ -121,6 +130,10 @@ export function toRemoteTaskRow(task, userId) {
     course_or_subject: cleanCourse,
     course_or_tag: cleanCourse,
     notes: task.notes || null,
+    starter_step_text:
+      typeof task.starterStepText === 'string' && task.starterStepText.trim()
+        ? task.starterStepText.trim()
+        : null,
     due_at: task.dueAt || null,
     due_date: task.dueAt || null,
     has_time: Boolean(task.hasTime),

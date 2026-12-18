@@ -74,8 +74,11 @@ export default function QuickAddSheet({
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
   spaces = [],
   prefill = null,
+  readyAiDraftCount = 0,
   onClose,
   onSave,
+  onOpenSmartPaste,
+  onOpenReadyReview,
   onOpenSpacesSettings,
 }) {
   const [initialDraft] = useState(() => loadDraft(defaultMinutes, prefill))
@@ -295,6 +298,41 @@ export default function QuickAddSheet({
               ? `Pre-filled for ${prefillSlot.slotLabel} (${draft.estimatedMinutes}m) — just type a title.`
               : 'Just a title is enough — dates like “tomorrow 3pm” are picked up automatically.'}
           </p>
+
+          {onOpenSmartPaste && (
+            <div className="qa-smart-paste-row">
+              <button
+                type="button"
+                className="smart-paste-entry"
+                onClick={onOpenSmartPaste}
+              >
+                <span className="smart-paste-entry-icon" aria-hidden="true">
+                  ✨
+                </span>
+                <span className="smart-paste-entry-copy">
+                  <span className="smart-paste-entry-title">
+                    Paste message / announcement
+                  </span>
+                  <span className="smart-paste-entry-sub">
+                    Extract tasks & dates from Messenger or class posts
+                  </span>
+                </span>
+                <span className="smart-paste-entry-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+              {readyAiDraftCount > 0 && onOpenReadyReview && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm btn-block"
+                  onClick={onOpenReadyReview}
+                >
+                  <span aria-hidden="true">✓</span> Review extracted plan ({readyAiDraftCount}{' '}
+                  ready)
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

@@ -39,6 +39,7 @@ export default function TaskDetailSheet({
   const [estimatedMinutes, setEstimatedMinutes] = useState(task.estimatedMinutes || 25)
   const [certainty, setCertainty] = useState(task.certainty || 'confirmed')
   const [share, setShare] = useState(initialShare)
+  const [starterStepText, setStarterStepText] = useState(task.starterStepText || '')
   const [notes, setNotes] = useState(task.notes || '')
   const [stepDraft, setStepDraft] = useState('')
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
@@ -85,6 +86,7 @@ export default function TaskDetailSheet({
       certainty,
       visibility: share.visibility,
       sharedSpaceId: share.sharedSpaceId,
+      starterStepText: starterStepText.trim(),
       notes: notes.trim(),
     })
     requestClose()
@@ -339,6 +341,21 @@ export default function TaskDetailSheet({
               </button>
             </div>
           </fieldset>
+
+          <div>
+            <label className="field-label" htmlFor={`${titleId}-starter`}>
+              15-minute starter step (optional)
+            </label>
+            <input
+              id={`${titleId}-starter`}
+              className="text-input"
+              type="text"
+              value={starterStepText}
+              onChange={(event) => setStarterStepText(event.target.value)}
+              placeholder="e.g. Open the doc and jot 3 rough bullet points"
+              maxLength={200}
+            />
+          </div>
 
           <div>
             <label className="field-label" htmlFor={`${titleId}-notes`}>

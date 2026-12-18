@@ -1,0 +1,855 @@
+import { useId, useMemo, useRef, useState } from 'react'
+import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
+import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
+import { combineDateAndTime, formatDue } from '../utils/dates'
+import { describeShare, normalizeShare } from '../utils/spaceModel'
+import {
+  DEFAULT_COURSE,
+  DEFAULT_ESTIMATE_MINUTES,
+  ENDOWED_STEP_TITLE,
+} from '../utils/taskModel'
+
+const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90, 120]
+
+/**
+ * Multi-cue Trustworthy Automation badge (PROMPTS.md §2 & AGENTS.md §3).
+ * Uses icon + explicit text label + distinct border/surface style (never color alone).
+ */
+function TrustBadge({ kind }) {
+  if (kind === 'fact') {
+    return (
+      <span className="badge badge-fact">
+        <span aria-hidden="true">📌</span> Fact
+      </span>
+    )
+  }
+  if (kind === 'edited') {
+    return (
+      <span className="badge badge-edited">
+        <span aria-hidden="true">✎</span> Edited
+      </span>
+    )
+  }
+  if (kind === 'missing-date') {
+    return (
+      <span className="badge badge-maybe">
+        <span aria-hidden="true">❔</span> No date stated
+      </span>
+    )
+  }
+  return (
+    <span className="badge badge-ai-estimate">
+      <span aria-hidden="true">✨</span> AI Estimate
+    </span>
+  )
+}
+
+function clampEstimatedMinutes(value, fallback = DEFAULT_ESTIMATE_MINUTES) {
+  const num = Math.round(Number(value))
+  if (!Number.isFinite(num) || num <= 0) return fallback
+  return Math.min(480, Math.max(5, num))
+}
+
+function validateShareAgainstSpaces(rawShare, spaces) {
+  const normalized = normalizeShare(rawShare)
+  if (normalized.visibility === 'private' || !normalized.sharedSpaceId) {
+    return { visibility: 'private', sharedSpaceId: null }
+  }
+  const spaceExists = spaces.some((space) => space.id === normalized.sharedSpaceId)
+  return spaceExists ? normalized : { visibility: 'private', sharedSpaceId: null }
+}
+
+/**
+ * Editable AI Review Preview bottom sheet (WBS 2.2.3).
+ * - Hooked into browser history (`popstate`) via `useBackToClose` for Android Back gesture.
+ * - Clearly labels extracted facts (`📌 Fact`) separately from AI estimates (`✨ AI Estimate`).
+ * - Defaults visibility to `🔒 Private`, with optional batch or per-item Push-to-Share to a Shared Space.
+ * - Preserves Endowed Progress by showing Step 1 ("Plan captured") pre-checked whenever subtasks exist.
+ * - Persists every edit into `aiParseQueue` (`localStorage`) so accidental closes/refreshes never lose edits.
+ */
+export default function AiReviewPreviewSheet({
+  draft,
+  spaces = [],
+  defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
+  onUpdateDraft,
+  onApproveSave,
+  onDiscardDraft,
+  onOpenSpacesSettings,
+  onClose,
+}) {
+  const [stepDrafts, setStepDrafts] = useState({})
+  const [sharePicker, setSharePicker] = useState(null) // null | { scope: 'all' } | { scope: 'item', itemId: string }
+
+  const titleId = useId()
+  const closeBtnRef = useRef(null)
+
+  const overlayKey = 'ai-review-preview'
+  const requestClose = useBackToClose(true, onClose, overlayKey)
+  useOverlayBehavior(requestClose, closeBtnRef, overlayKey)
+
+  const items = useMemo(() => (Array.isArray(draft?.items) ? draft.items : []), [draft])
+  const warnings = useMemo(
+    () => (Array.isArray(draft?.warnings) ? draft.warnings : []),
+    [draft],
+  )
+
+  const effectiveDefaultShare = useMemo(
+    () => validateShareAgainstSpaces(draft?.share, spaces),
+    [draft, spaces],
+  )
+
+  const includedItems = useMemo(() => items.filter((item) => item.included), [items])
+  const validIncludedItems = useMemo(
+    () => includedItems.filter((item) => item.title.trim().length > 0),
+    [includedItems],
+  )
+  const hasBlankIncludedTitle = includedItems.length > validIncludedItems.length
+
+  if (!draft) {
+    return (
+      <div className="sheet-root">
+        <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
+        <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+          <div className="sheet-handle" aria-hidden="true" />
+          <header className="sheet-header">
+            <h2 id={titleId} className="sheet-title">
+              Review extracted plan
+            </h2>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="icon-btn"
+              onClick={requestClose}
+              aria-label="Close review preview"
+            >
+              <span aria-hidden="true">✕</span>
+            </button>
+          </header>
+          <div className="empty-state" style={{ padding: 'var(--space-5) var(--space-3)' }}>
+            <span className="empty-illustration" aria-hidden="true">
+              🌿
+            </span>
+            <p className="empty-title">No draft waiting right now</p>
+            <p className="empty-body">
+              This draft was already saved or cleared. Paste a new message anytime from + Add.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={requestClose}>
+              Done
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  }
+
+  const updateItem = (itemId, patchOrFn) => {
+    onUpdateDraft?.(draft.id, (current) => ({
+      items: current.items.map((entry) => {
+        if (entry.id !== itemId) return entry
+        const patch = typeof patchOrFn === 'function' ? patchOrFn(entry) : patchOrFn
+        return { ...entry, ...patch }
+      }),
+    }))
+  }
+
+  const handleToggleAll = () => {
+    const allIncluded = items.length > 0 && items.every((item) => item.included)
+    const nextFlag = !allIncluded
+    onUpdateDraft?.(draft.id, (current) => ({
+      items: current.items.map((entry) => ({ ...entry, included: nextFlag })),
+    }))
+  }
+
+  const resolveItemShare = (item) =>
+    item.shareOverride
+      ? validateShareAgainstSpaces(item.shareOverride, spaces)
+      : effectiveDefaultShare
+
+  const handleApplyShareChoice = (choice) => {
+    const normalized = validateShareAgainstSpaces(choice, spaces)
+    if (sharePicker?.scope === 'item' && sharePicker.itemId) {
+      updateItem(sharePicker.itemId, { shareOverride: normalized })
+      return
+    }
+    onUpdateDraft?.(draft.id, (current) => ({
+      share: normalized,
+      items: current.items.map((entry) => ({ ...entry, shareOverride: null })),
+    }))
+  }
+
+  const handleSubtaskTextChange = (itemId, stepIndex, nextText) => {
+    updateItem(itemId, (entry) => {
+      const nextSubtasks = [...entry.subtasks]
+      nextSubtasks[stepIndex] = nextText
+      return { subtasks: nextSubtasks, subtasksEdited: true }
+    })
+  }
+
+  const handleRemoveSubtask = (itemId, stepIndex) => {
+    updateItem(itemId, (entry) => ({
+      subtasks: entry.subtasks.filter((_, idx) => idx !== stepIndex),
+      subtasksEdited: true,
+    }))
+  }
+
+  const handleAddSubtask = (itemId) => {
+    const rawStep = String(stepDrafts[itemId] || '').trim()
+    if (!rawStep) return
+    if (rawStep.toLowerCase() === ENDOWED_STEP_TITLE.toLowerCase()) {
+      setStepDrafts((prev) => ({ ...prev, [itemId]: '' }))
+      return
+    }
+    updateItem(itemId, (entry) => {
+      if (entry.subtasks.length >= 8) return {}
+      return {
+        subtasks: [...entry.subtasks, rawStep],
+        subtasksEdited: true,
+      }
+    })
+    setStepDrafts((prev) => ({ ...prev, [itemId]: '' }))
+  }
+
+  const handleSaveApproved = (event) => {
+    event.preventDefault()
+    if (validIncludedItems.length === 0 || hasBlankIncludedTitle) return
+
+    const approvedPayloads = validIncludedItems.map((item) => {
+      const { dueAt, hasTime } = combineDateAndTime(item.dateValue, item.timeValue)
+      const cleanCourse = item.course.trim()
+      const share = resolveItemShare(item)
+      const cleanSubtasks = item.subtasks
+        .map((step) => String(step || '').trim())
+        .filter(
+          (step) =>
+            step.length > 0 && step.toLowerCase() !== ENDOWED_STEP_TITLE.toLowerCase(),
+        )
+
+      return {
+        title: item.title.trim(),
+        course:
+          cleanCourse && cleanCourse.toLowerCase() !== DEFAULT_COURSE.toLowerCase()
+            ? cleanCourse
+            : null,
+        dueAt,
+        hasTime,
+        estimatedMinutes: clampEstimatedMinutes(item.estimatedMinutes, defaultMinutes),
+        certainty: item.certainty === 'maybe' ? 'maybe' : 'confirmed',
+        starterStepText: item.starterStepText.trim(),
+        subtasks: cleanSubtasks,
+        notes: item.notes.trim(),
+        visibility: share.visibility,
+        sharedSpaceId: share.sharedSpaceId,
+      }
+    })
+
+    onApproveSave?.(draft, approvedPayloads)
+    requestClose()
+  }
+
+  const handleDiscard = () => {
+    onDiscardDraft?.(draft.id)
+    requestClose()
+  }
+
+  const defaultShareDescription = describeShare(effectiveDefaultShare, spaces)
+  const activeShareTargetItem =
+    sharePicker?.scope === 'item'
+      ? items.find((entry) => entry.id === sharePicker.itemId) ?? null
+      : null
+  const activeShareState = activeShareTargetItem
+    ? resolveItemShare(activeShareTargetItem)
+    : effectiveDefaultShare
+
+  const allSelected = items.length > 0 && items.every((item) => item.included)
+
+  return (
+    <div className="sheet-root">
+      <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
+      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="sheet-handle" aria-hidden="true" />
+        <header className="sheet-header">
+          <div>
+            <h2 id={titleId} className="sheet-title">
+              Review extracted plan
+            </h2>
+            <p className="sheet-subtitle">
+              {includedItems.length} of {items.length} selected · Edit anything before saving
+            </p>
+          </div>
+          <button
+            ref={closeBtnRef}
+            type="button"
+            className="icon-btn"
+            onClick={requestClose}
+            aria-label="Close review preview"
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+        </header>
+
+        <form className="sheet-stack" onSubmit={handleSaveApproved} noValidate>
+          {/* Trustworthy Automation Legend (Fact vs AI Estimate) */}
+          <div className="ai-trust-legend" role="note" aria-label="Fact vs AI estimate legend">
+            <div className="ai-trust-legend-badges">
+              <TrustBadge kind="fact" />
+              <span className="ai-trust-legend-text">Stated in chat</span>
+            </div>
+            <div className="ai-trust-legend-badges">
+              <TrustBadge kind="estimate" />
+              <span className="ai-trust-legend-text">Suggested time / breakdown</span>
+            </div>
+          </div>
+
+          {/* Warnings from /api/parse (assumed times, missing dates, skipped chatter) */}
+          {warnings.length > 0 && (
+            <div className="ai-warnings-box" role="note">
+              <p className="ai-warnings-title">
+                <span aria-hidden="true">ℹ</span> Worth double-checking ({warnings.length})
+              </p>
+              <ul className="ai-warnings-list">
+                {warnings.map((warning, idx) => (
+                  <li key={`${idx}-${warning.slice(0, 24)}`}>{warning}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Default Visibility = Private + Optional Single-Record Push to Share */}
+          <div className="detail-share-bar" style={{ marginTop: 0 }}>
+            <div>
+              <p className="field-label" style={{ marginBottom: 2 }}>
+                Visibility for selected items
+              </p>
+              <p className="qa-hint" style={{ marginTop: 0 }}>
+                {defaultShareDescription.full}
+              </p>
+            </div>
+            <ShareVisibilityPill
+              visibility={effectiveDefaultShare.visibility}
+              sharedSpaceId={effectiveDefaultShare.sharedSpaceId}
+              spaces={spaces}
+              onClick={() => setSharePicker({ scope: 'all' })}
+              showCaret
+            />
+          </div>
+
+          {/* Bulk select toggle when multiple items were extracted */}
+          {items.length > 1 && (
+            <div className="section-head">
+              <span className="section-title">Extracted items ({items.length})</span>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                onClick={handleToggleAll}
+              >
+                {allSelected ? 'Uncheck all' : 'Select all'}
+              </button>
+            </div>
+          )}
+
+          {/* Editable Item Cards */}
+          <div className="ai-review-list">
+            {items.map((item, index) => {
+              const itemIdPrefix = `${titleId}-item-${item.id}`
+              const itemShare = resolveItemShare(item)
+              const { dueAt, hasTime } = combineDateAndTime(item.dateValue, item.timeValue)
+              const formattedDuePreview = dueAt ? formatDue(dueAt, hasTime) : null
+              const dueBadgeKind = item.dueEdited
+                ? 'edited'
+                : item.dateValue
+                  ? item.dueIsFact
+                    ? 'fact'
+                    : 'estimate'
+                  : 'missing-date'
+              const durationBadgeKind = item.durationEdited
+                ? 'edited'
+                : item.durationIsEstimate
+                  ? 'estimate'
+                  : 'fact'
+              const activeSubtaskCount = item.subtasks.filter((s) => s.trim().length > 0).length
+
+              return (
+                <article
+                  key={item.id}
+                  className={`card ai-review-card${item.included ? '' : ' is-excluded'}`}
+                  aria-label={`Extracted item ${index + 1}: ${item.title || 'Untitled'}`}
+                >
+                  {/* Card Top Bar: Include/Exclude Toggle + Per-Item Share Pill */}
+                  <div className="ai-card-topbar">
+                    <button
+                      type="button"
+                      className={`ai-include-btn${item.included ? ' is-included' : ''}`}
+                      aria-pressed={item.included}
+                      onClick={() => updateItem(item.id, { included: !item.included })}
+                    >
+                      <span className="subtask-check" aria-hidden="true">
+                        {item.included ? '✓' : ''}
+                      </span>
+                      <span>
+                        {item.included ? `Item ${index + 1} · Included` : `Item ${index + 1} · Excluded`}
+                      </span>
+                    </button>
+
+                    {item.included && (
+                      <ShareVisibilityPill
+                        visibility={itemShare.visibility}
+                        sharedSpaceId={itemShare.sharedSpaceId}
+                        spaces={spaces}
+                        onClick={() => setSharePicker({ scope: 'item', itemId: item.id })}
+                        showCaret
+                      />
+                    )}
+                  </div>
+
+                  {!item.included ? (
+                    <p className="ai-excluded-summary">
+                      <span className="ai-excluded-title">{item.title || 'Untitled task'}</span>
+                      {formattedDuePreview ? ` · ${formattedDuePreview}` : ''} — skipped on save
+                    </p>
+                  ) : (
+                    <div className="ai-card-fields">
+                      {/* 1. Title */}
+                      <div>
+                        <div className="ai-field-head">
+                          <label className="field-label" htmlFor={`${itemIdPrefix}-title`}>
+                            Title
+                          </label>
+                          <TrustBadge kind={item.titleEdited ? 'edited' : 'fact'} />
+                        </div>
+                        <input
+                          id={`${itemIdPrefix}-title`}
+                          className="text-input"
+                          type="text"
+                          value={item.title}
+                          onChange={(event) =>
+                            updateItem(item.id, {
+                              title: event.target.value,
+                              titleEdited: true,
+                            })
+                          }
+                          placeholder="Actionable task title"
+                          maxLength={200}
+                          required
+                        />
+                        {!item.title.trim() && (
+                          <p className="qa-hint smart-paste-over" role="alert">
+                            Add a short title (or exclude this item) before saving.
+                          </p>
+                        )}
+                      </div>
+
+                      {/* 2. Course or Subject */}
+                      <div>
+                        <div className="ai-field-head">
+                          <label className="field-label" htmlFor={`${itemIdPrefix}-course`}>
+                            Course or subject (blank = {DEFAULT_COURSE})
+                          </label>
+                          {item.courseEdited ? (
+                            <TrustBadge kind="edited" />
+                          ) : item.courseIsFact ? (
+                            <TrustBadge kind="fact" />
+                          ) : null}
+                        </div>
+                        <input
+                          id={`${itemIdPrefix}-course`}
+                          className="text-input"
+                          type="text"
+                          value={item.course}
+                          onChange={(event) =>
+                            updateItem(item.id, {
+                              course: event.target.value,
+                              courseEdited: true,
+                            })
+                          }
+                          placeholder="e.g. CS 180 or GE Ethics"
+                          maxLength={60}
+                        />
+                      </div>
+
+                      {/* 3. Due Date & Time */}
+                      <div>
+                        <div className="ai-field-head">
+                          <span className="field-label">Target date & time</span>
+                          <TrustBadge kind={dueBadgeKind} />
+                        </div>
+                        <div className="two-col">
+                          <div>
+                            <label className="visually-hidden" htmlFor={`${itemIdPrefix}-date`}>
+                              Target date for {item.title || `item ${index + 1}`}
+                            </label>
+                            <input
+                              id={`${itemIdPrefix}-date`}
+                              className="text-input"
+                              type="date"
+                              value={item.dateValue}
+                              onChange={(event) => {
+                                const nextDate = event.target.value
+                                updateItem(item.id, {
+                                  dateValue: nextDate,
+                                  timeValue: nextDate ? item.timeValue : '',
+                                  dueEdited: true,
+                                })
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <label className="visually-hidden" htmlFor={`${itemIdPrefix}-time`}>
+                              Target time for {item.title || `item ${index + 1}`}
+                            </label>
+                            <input
+                              id={`${itemIdPrefix}-time`}
+                              className="text-input"
+                              type="time"
+                              value={item.timeValue}
+                              disabled={!item.dateValue}
+                              onChange={(event) =>
+                                updateItem(item.id, {
+                                  timeValue: event.target.value,
+                                  dueEdited: true,
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                        {(formattedDuePreview || item.dateValue) && (
+                          <div className="ai-date-subrow">
+                            {formattedDuePreview && (
+                              <span className="qa-hint" style={{ marginTop: 0 }}>
+                                📅 {formattedDuePreview}
+                              </span>
+                            )}
+                            <div className="ai-date-clear-btns">
+                              {item.timeValue && (
+                                <button
+                                  type="button"
+                                  className="btn btn-quiet btn-sm"
+                                  onClick={() =>
+                                    updateItem(item.id, { timeValue: '', dueEdited: true })
+                                  }
+                                >
+                                  Clear time
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn btn-quiet btn-sm"
+                                onClick={() =>
+                                  updateItem(item.id, {
+                                    dateValue: '',
+                                    timeValue: '',
+                                    dueEdited: true,
+                                  })
+                                }
+                              >
+                                Clear date
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 4. Estimated Duration */}
+                      <fieldset className="option-group">
+                        <div className="ai-field-head">
+                          <legend style={{ marginBottom: 0 }}>Estimated focus</legend>
+                          <TrustBadge kind={durationBadgeKind} />
+                        </div>
+                        <div className="option-list" style={{ marginTop: 6 }}>
+                          {DURATION_OPTIONS.map((mins) => (
+                            <button
+                              key={mins}
+                              type="button"
+                              className="option-btn"
+                              aria-pressed={Number(item.estimatedMinutes) === mins}
+                              onClick={() =>
+                                updateItem(item.id, {
+                                  estimatedMinutes: mins,
+                                  durationEdited: true,
+                                })
+                              }
+                            >
+                              {mins}m
+                            </button>
+                          ))}
+                        </div>
+                        <div className="ai-custom-minutes-row">
+                          <label
+                            className="qa-hint"
+                            htmlFor={`${itemIdPrefix}-minutes`}
+                            style={{ marginTop: 0 }}
+                          >
+                            Exact minutes (5–480):
+                          </label>
+                          <input
+                            id={`${itemIdPrefix}-minutes`}
+                            className="text-input ai-minutes-input"
+                            type="number"
+                            min={5}
+                            max={480}
+                            step={5}
+                            value={item.estimatedMinutes}
+                            onChange={(event) => {
+                              const rawVal = event.target.value
+                              updateItem(item.id, {
+                                estimatedMinutes:
+                                  rawVal === ''
+                                    ? ''
+                                    : Math.min(480, Math.max(1, Number(rawVal) || 0)),
+                                durationEdited: true,
+                              })
+                            }}
+                            onBlur={() =>
+                              updateItem(item.id, {
+                                estimatedMinutes: clampEstimatedMinutes(
+                                  item.estimatedMinutes,
+                                  defaultMinutes,
+                                ),
+                              })
+                            }
+                          />
+                        </div>
+                      </fieldset>
+
+                      {/* 5. Certainty (Confirmed / Maybe) */}
+                      <fieldset className="option-group">
+                        <div className="ai-field-head">
+                          <legend style={{ marginBottom: 0 }}>Certainty</legend>
+                          <TrustBadge kind={item.certaintyEdited ? 'edited' : 'fact'} />
+                        </div>
+                        <div className="option-list" style={{ marginTop: 6 }}>
+                          <button
+                            type="button"
+                            className="option-btn"
+                            aria-pressed={item.certainty === 'confirmed'}
+                            onClick={() =>
+                              updateItem(item.id, {
+                                certainty: 'confirmed',
+                                certaintyEdited: true,
+                              })
+                            }
+                          >
+                            <span aria-hidden="true">✓ </span>Confirmed
+                          </button>
+                          <button
+                            type="button"
+                            className="option-btn"
+                            aria-pressed={item.certainty === 'maybe'}
+                            onClick={() =>
+                              updateItem(item.id, {
+                                certainty: 'maybe',
+                                certaintyEdited: true,
+                              })
+                            }
+                          >
+                            <span aria-hidden="true">? </span>Maybe
+                          </button>
+                        </div>
+                      </fieldset>
+
+                      {/* 6. 15-Minute Starter Step */}
+                      <div>
+                        <div className="ai-field-head">
+                          <label className="field-label" htmlFor={`${itemIdPrefix}-starter`}>
+                            15-minute starter step
+                          </label>
+                          <TrustBadge kind={item.starterEdited ? 'edited' : 'estimate'} />
+                        </div>
+                        <input
+                          id={`${itemIdPrefix}-starter`}
+                          className="text-input"
+                          type="text"
+                          value={item.starterStepText}
+                          onChange={(event) =>
+                            updateItem(item.id, {
+                              starterStepText: event.target.value,
+                              starterEdited: true,
+                            })
+                          }
+                          placeholder="Smallest 10–20m first step to get moving…"
+                          maxLength={200}
+                        />
+                      </div>
+
+                      {/* 7. Subtasks Breakdown (with Endowed Progress Step 1 pre-checked) */}
+                      <div className="subtask-box" style={{ marginTop: 0 }}>
+                        <div className="ai-field-head">
+                          <span className="switch-title" style={{ fontSize: 'var(--font-size-sm)' }}>
+                            Subtasks breakdown
+                          </span>
+                          <TrustBadge kind={item.subtasksEdited ? 'edited' : 'estimate'} />
+                        </div>
+
+                        {activeSubtaskCount > 0 ? (
+                          <p className="qa-hint">
+                            Step 1 (“{ENDOWED_STEP_TITLE}”) is pre-checked automatically — starting you at 1 of{' '}
+                            {activeSubtaskCount + 1} steps done!
+                          </p>
+                        ) : (
+                          <p className="qa-hint">
+                            Simple 1-step task. Add a step below if you want a checklist with Step 1 (“{ENDOWED_STEP_TITLE}”) pre-checked.
+                          </p>
+                        )}
+
+                        {item.subtasks.length > 0 && (
+                          <ul className="subtask-checklist">
+                            {/* Endowed Progress Step 1 (locked pre-checked preview) */}
+                            <li className="subtask-item is-done ai-endowed-row">
+                              <div className="ai-endowed-static">
+                                <span className="subtask-check" aria-hidden="true">
+                                  ✓
+                                </span>
+                                <span className="subtask-text">
+                                  {ENDOWED_STEP_TITLE}
+                                  <span className="subtask-origin"> · Starter (pre-checked)</span>
+                                </span>
+                              </div>
+                            </li>
+
+                            {item.subtasks.map((stepText, stepIdx) => (
+                              <li key={`${item.id}-step-${stepIdx}`} className="ai-subtask-edit-row">
+                                <label
+                                  className="visually-hidden"
+                                  htmlFor={`${itemIdPrefix}-step-${stepIdx}`}
+                                >
+                                  Step {stepIdx + 2}
+                                </label>
+                                <input
+                                  id={`${itemIdPrefix}-step-${stepIdx}`}
+                                  className="text-input"
+                                  type="text"
+                                  value={stepText}
+                                  onChange={(event) =>
+                                    handleSubtaskTextChange(item.id, stepIdx, event.target.value)
+                                  }
+                                  placeholder={`Step ${stepIdx + 2}`}
+                                  maxLength={160}
+                                />
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  onClick={() => handleRemoveSubtask(item.id, stepIdx)}
+                                  aria-label={`Remove step ${stepText || stepIdx + 2}`}
+                                >
+                                  <span aria-hidden="true">✕</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {item.subtasks.length < 8 && (
+                          <div className="subtask-add-row">
+                            <label
+                              className="visually-hidden"
+                              htmlFor={`${itemIdPrefix}-new-step`}
+                            >
+                              Add a subtask step
+                            </label>
+                            <input
+                              id={`${itemIdPrefix}-new-step`}
+                              className="text-input"
+                              type="text"
+                              value={stepDrafts[item.id] || ''}
+                              onChange={(event) =>
+                                setStepDrafts((prev) => ({
+                                  ...prev,
+                                  [item.id]: event.target.value,
+                                }))
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  handleAddSubtask(item.id)
+                                }
+                              }}
+                              placeholder="Add a small step…"
+                              maxLength={160}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => handleAddSubtask(item.id)}
+                            >
+                              + Step
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 8. Private Notes */}
+                      <div>
+                        <label className="field-label" htmlFor={`${itemIdPrefix}-notes`}>
+                          Context notes (always private to you)
+                        </label>
+                        <input
+                          id={`${itemIdPrefix}-notes`}
+                          className="text-input"
+                          type="text"
+                          value={item.notes}
+                          onChange={(event) =>
+                            updateItem(item.id, { notes: event.target.value })
+                          }
+                          placeholder="Room, submission link, or groupmates…"
+                          maxLength={500}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </article>
+              )
+            })}
+          </div>
+
+          {/* Primary Save Action + Visually Separated Discard Action */}
+          <div className="ai-review-footer">
+            {includedItems.length === 0 && (
+              <p className="qa-hint" style={{ textAlign: 'center', marginBottom: 'var(--space-2)' }}>
+                Include at least one item above to save to your planner, or discard this draft below.
+              </p>
+            )}
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={validIncludedItems.length === 0 || hasBlankIncludedTitle}
+            >
+              <span aria-hidden="true">✓</span> Save {validIncludedItems.length}{' '}
+              {validIncludedItems.length === 1 ? 'task' : 'tasks'} to planner
+            </button>
+
+            <div className="task-secondary">
+              <button type="button" className="btn btn-quiet" onClick={requestClose}>
+                Keep draft for later
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger-outline btn-sm"
+                onClick={handleDiscard}
+              >
+                Discard draft
+              </button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      {sharePicker && (
+        <ShareVisibilitySheet
+          taskTitle={
+            activeShareTargetItem
+              ? activeShareTargetItem.title.trim() || 'Extracted task'
+              : `${includedItems.length} selected ${includedItems.length === 1 ? 'task' : 'tasks'}`
+          }
+          visibility={activeShareState.visibility}
+          sharedSpaceId={activeShareState.sharedSpaceId}
+          spaces={spaces}
+          onClose={() => setSharePicker(null)}
+          onSelect={handleApplyShareChoice}
+          onOpenSpacesSettings={() => {
+            onClose?.()
+            onOpenSpacesSettings?.()
+          }}
+        />
+      )}
+    </div>
+  )
+}

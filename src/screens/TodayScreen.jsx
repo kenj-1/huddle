@@ -488,6 +488,15 @@ function SuggestedCard({
   onShareRequest,
 }) {
   const nextUnfinishedStep = subtasks.find((step) => !step.completed)
+  const hasCompletedCustomStep = subtasks.some(
+    (step) => step.origin !== 'system' && step.completed,
+  )
+  const starterCopy =
+    task.starterStepText && !hasCompletedCustomStep
+      ? task.starterStepText
+      : nextUnfinishedStep
+        ? nextUnfinishedStep.title
+        : starterStepFor(task.title)
   return (
     <section className="card card-suggested" aria-labelledby="suggested-title">
       <p className="eyebrow">
@@ -509,8 +518,7 @@ function SuggestedCard({
           {STARTER_MINUTES}m
         </span>
         <p>
-          <strong>{STARTER_MINUTES}-minute starter:</strong>{' '}
-          {nextUnfinishedStep ? nextUnfinishedStep.title : starterStepFor(task.title)}
+          <strong>{STARTER_MINUTES}-minute starter:</strong> {starterCopy}
         </p>
       </div>
 

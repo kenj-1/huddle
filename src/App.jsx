@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import AiParseBanner from './components/AiParseBanner'
+import AiReviewPreviewSheet from './components/AiReviewPreviewSheet'
 import AuthSheet from './components/AuthSheet'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
+import SmartPasteSheet from './components/SmartPasteSheet'
 import UndoToast from './components/UndoToast'
+import { useAiParseQueue } from './hooks/useAiParseQueue'
+import { replaceOverlayInHistory } from './hooks/useBackToClose'
 import HubScreen from './screens/HubScreen'
 import MyPlannerScreen from './screens/MyPlannerScreen'
 import SettingsScreen from './screens/SettingsScreen'
 import TodayScreen from './screens/TodayScreen'
+import {
+  removeAiDraft,
+  restoreAiDraft,
+  updateAiDraft,
+} from './services/aiParseQueue'
 import {
   enqueueMutation,
   flushMutationQueue,
@@ -171,10 +181,13 @@ export default function App() {
   }))
   const [isOnline, setIsOnline] = useState(() => navigator.onLine)
   const [quickAddModal, setQuickAddModal] = useState({ open: false, prefill: null })
+  const [smartPasteModal, setSmartPasteModal] = useState({ open: false, draftId: null })
+  const [reviewDraftId, setReviewDraftId] = useState(null)
   const [settingsModal, setSettingsModal] = useState(null) // null | { section: 'my_place' | 'shared_spaces', spaceId?: string }
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
   const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
   const [toast, setToast] = useState(null)
+  const aiQueue = useAiParseQueue()
   const [appConfig, setAppConfig] = useState(() => readJSON(STORAGE_KEYS.appConfig, {}) ?? {})
   const [dismissedBanner, setDismissedBanner] = useState(() =>
     readJSON(STORAGE_KEYS.dismissedBanner, ''),
@@ -882,6 +895,137 @@ export default function App() {
     })
   }
 
+  /* ---------- AI Review Batch Save & Discard (WBS 2.2.1 & 2.2.3 + 5s Undo) ---------- */
+
+  const handleDiscardAiDraft = useCallback(
+    (draftId) => {
+      const removedSnapshot = removeAiDraft(draftId)
+      if (!removedSnapshot) return
+      showUndo('Discarded extracted draft.', () => {
+        restoreAiDraft(removedSnapshot)
+      })
+    },
+    [showUndo],
+  )
+
+  const handleApproveAiReviewSave = (draft, approvedPayloads) => {
+    if (!Array.isArray(approvedPayloads) || approvedPayloads.length === 0) return
+
+    const removedSnapshot = draft?.id ? removeAiDraft(draft.id) : null
+    const createdTasks = []
+    const createdSubtasks = []
+    const stepsByTaskId = new Map()
+
+    for (const payload of approvedPayloads) {
+      const share = normalizeShare({
+        visibility: payload.visibility ?? 'private',
+        sharedSpaceId: payload.sharedSpaceId ?? null,
+      })
+      const task = createLocalTask({
+        title: payload.title,
+        course: payload.course,
+        dueAt: payload.dueAt,
+        hasTime: payload.hasTime,
+        estimatedMinutes: payload.estimatedMinutes || profile.preferredSessionMinutes,
+        certainty: payload.certainty,
+        starterStepText: payload.starterStepText || '',
+        notes: payload.notes || '',
+        visibility: share.visibility,
+        sharedSpaceId: share.sharedSpaceId,
+      })
+      createdTasks.push(task)
+
+      if (Array.isArray(payload.subtasks) && payload.subtasks.length > 0) {
+        const endowedSteps = createEndowedBreakdown(task.id, payload.subtasks)
+        createdSubtasks.push(...endowedSteps)
+        stepsByTaskId.set(task.id, endowedSteps)
+      }
+    }
+
+    setTasks((current) => [...createdTasks, ...current])
+    if (createdSubtasks.length > 0) {
+      setSubtasks((current) => [...current, ...createdSubtasks])
+    }
+
+    const syncTaskThenSubtasks = async (currentUser, task, steps) => {
+      const taskMutation = {
+        entity: 'task',
+        action: 'upsert',
+        recordId: task.id,
+        payload: task,
+      }
+      if (!currentUser || !isNeonConfigured()) {
+        enqueueMutation(taskMutation)
+        for (const step of steps) {
+          enqueueMutation({
+            entity: 'subtask',
+            action: 'upsert',
+            recordId: step.id,
+            payload: step,
+          })
+        }
+        return
+      }
+
+      const taskResult = await runOrEnqueue(taskMutation, () =>
+        withTimeout(upsertRemoteTask(currentUser.id, task)),
+      ).catch(() => ({ queued: true }))
+
+      for (const step of steps) {
+        const stepMutation = {
+          entity: 'subtask',
+          action: 'upsert',
+          recordId: step.id,
+          payload: step,
+        }
+        if (taskResult?.queued) {
+          enqueueMutation(stepMutation)
+        } else {
+          await runOrEnqueue(stepMutation, () =>
+            withTimeout(upsertRemoteSubtask(currentUser.id, step)),
+          ).catch(() => null)
+        }
+      }
+    }
+
+    for (const task of createdTasks) {
+      const steps = stepsByTaskId.get(task.id) || []
+      syncTaskThenSubtasks(user, task, steps)
+    }
+
+    const createdTaskIds = new Set(createdTasks.map((t) => t.id))
+    const createdSubtaskIds = new Set(createdSubtasks.map((s) => s.id))
+    const count = createdTasks.length
+    const toastMessage =
+      count === 1
+        ? `Added “${shortTitle(createdTasks[0].title, 28)}” from pasted message.`
+        : `Added ${count} tasks from pasted message.`
+
+    showUndo(toastMessage, () => {
+      setTasks((current) => current.filter((t) => !createdTaskIds.has(t.id)))
+      if (createdSubtaskIds.size > 0) {
+        setSubtasks((current) => current.filter((s) => !createdSubtaskIds.has(s.id)))
+      }
+      for (const step of createdSubtasks) {
+        pushPersonalOrQueue(
+          user,
+          { entity: 'subtask', action: 'delete', recordId: step.id },
+          () => deleteRemoteSubtask(step.id),
+        )
+      }
+      for (const task of createdTasks) {
+        pushPersonalOrQueue(
+          user,
+          { entity: 'task', action: 'delete', recordId: task.id },
+          () => deleteRemoteTask(task.id),
+        )
+      }
+      if (removedSnapshot) {
+        restoreAiDraft(removedSnapshot)
+      }
+    })
+  }
+
   /* ---------- Subtask Mutations (Endowed Progress + 5s Undo) ---------- */
 
   const subtaskActions = {
@@ -1097,6 +1241,54 @@ export default function App() {
     setQuickAddModal({ open: true, prefill: isPlainPrefill ? prefillOrEvent : null })
   }, [])
   const closeQuickAdd = useCallback(() => setQuickAddModal({ open: false, prefill: null }), [])
+  const openSmartPaste = useCallback(
+    (draftId = null) => setSmartPasteModal({ open: true, draftId }),
+    [],
+  )
+  const closeSmartPaste = useCallback(
+    () => setSmartPasteModal({ open: false, draftId: null }),
+    [],
+  )
+  const openAiReview = useCallback((draftId) => setReviewDraftId(draftId), [])
+  const closeAiReview = useCallback(() => setReviewDraftId(null), [])
+
+  const switchQuickAddToSmartPaste = useCallback(() => {
+    replaceOverlayInHistory('quick-add', 'smart-paste')
+    setQuickAddModal({ open: false, prefill: null })
+    setSmartPasteModal({ open: true, draftId: null })
+  }, [])
+
+  const switchQuickAddToReadyReview = useCallback(() => {
+    const target =
+      aiQueue.readyDrafts.find((d) => d.items.length > 0) ?? aiQueue.readyDrafts[0] ?? null
+    if (!target) return
+    if (target.items.length === 0) {
+      replaceOverlayInHistory('quick-add', 'smart-paste')
+      setQuickAddModal({ open: false, prefill: null })
+      setSmartPasteModal({ open: true, draftId: target.id })
+      return
+    }
+    replaceOverlayInHistory('quick-add', 'ai-review-preview')
+    setQuickAddModal({ open: false, prefill: null })
+    setReviewDraftId(target.id)
+  }, [aiQueue.readyDrafts])
+
+  const switchSmartPasteToReview = useCallback((draftId) => {
+    replaceOverlayInHistory('smart-paste', 'ai-review-preview')
+    setSmartPasteModal({ open: false, draftId: null })
+    setReviewDraftId(draftId)
+  }, [])
+
+  const switchSmartPasteToQuickAdd = useCallback(() => {
+    replaceOverlayInHistory('smart-paste', 'quick-add')
+    setSmartPasteModal({ open: false, draftId: null })
+    setQuickAddModal({ open: true, prefill: null })
+  }, [])
+
+  const activeReviewDraft = useMemo(
+    () => (reviewDraftId ? aiQueue.drafts.find((d) => d.id === reviewDraftId) ?? null : null),
+    [reviewDraftId, aiQueue.drafts],
+  )
   const openSettings = useCallback(
     (section = 'my_place', spaceId = null) => setSettingsModal({ section, spaceId }),
     [],
@@ -1266,6 +1458,18 @@ export default function App() {
         </div>
       )}
 
+      {/* Calm, non-blocking background AI parse status banner (WBS 2.2.1) */}
+      {!smartPasteModal.open && !reviewDraftId && aiQueue.primaryDraft && (
+        <AiParseBanner
+          primaryDraft={aiQueue.primaryDraft}
+          parsingCount={aiQueue.parsingDrafts.length}
+          readyCount={aiQueue.readyDrafts.length}
+          onOpenSmartPaste={openSmartPaste}
+          onOpenReview={openAiReview}
+          onDismissDraft={handleDiscardAiDraft}
+        />
+      )}
+
       <main className="app-main" id="main">
         {activeTab === 'today' && (
           <TodayScreen
@@ -1381,9 +1585,36 @@ export default function App() {
           defaultMinutes={profile.preferredSessionMinutes}
           spaces={spaces}
           prefill={quickAddModal.prefill}
+          readyAiDraftCount={aiQueue.readyDrafts.length}
           onClose={closeQuickAdd}
           onSave={handleQuickAddSave}
+          onOpenSmartPaste={switchQuickAddToSmartPaste}
+          onOpenReadyReview={switchQuickAddToReadyReview}
           onOpenSpacesSettings={openSpacesSettings}
+        />
+      )}
+
+      {smartPasteModal.open && (
+        <SmartPasteSheet
+          isOnline={isOnline}
+          defaultMinutes={profile.preferredSessionMinutes}
+          initialDraftId={smartPasteModal.draftId}
+          onClose={closeSmartPaste}
+          onOpenReview={switchSmartPasteToReview}
+          onSwitchToQuickAdd={switchSmartPasteToQuickAdd}
+        />
+      )}
+
+      {reviewDraftId && (
+        <AiReviewPreviewSheet
+          draft={activeReviewDraft}
+          spaces={spaces}
+          defaultMinutes={profile.preferredSessionMinutes}
+          onUpdateDraft={updateAiDraft}
+          onApproveSave={handleApproveAiReviewSave}
+          onDiscardDraft={handleDiscardAiDraft}
+          onOpenSpacesSettings={openSpacesSettings}
+          onClose={closeAiReview}
         />
       )}
 
