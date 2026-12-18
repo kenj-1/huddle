@@ -2,6 +2,12 @@
 
 Track all schema migrations, prompt updates, RLS policy changes, and AI-assisted code modifications here to prevent cross-session drift.
 
+## [0.3.0-alpha] — 2026-12-18 (Phase 3, Step 1 — `feature/phase-3-ai-parser`: Server-Side AI Proxy Foundation, `WBS 2.2.1`)
+- **Local Secret Hygiene (`.gitignore`):** Confirmed `.dev.vars` and `.dev.vars*` are ignored by Git so local Cloudflare Pages / Wrangler secrets (`GEMINI_API_KEY`) are never committed.
+- **Cloudflare Pages AI Proxy (`functions/api/parse.js`):** Built `POST /api/parse` accepting `{ text, timezone?, referenceDate? }`, rejecting non-`POST` requests (`405`), empty text (`400`), and oversized inputs (`> 6,000` chars, `413`) with clean JSON error responses, returning `503` when `env.GEMINI_API_KEY` is unconfigured, calling Google AI Studio Gemini Flash (`gemini-2.5-flash` via `x-goog-api-key` header + `responseSchema`), and strictly sanitizing `{ items, warnings }` with `items` guaranteed as an array and `duration_is_estimate` defaulting to `true`.
+- **Client AI Parse Service (`src/services/aiParseService.js`):** Added single-request `parseTextWithAi` wrapper with a 22-second `AbortController` timeout, offline/length pre-checks, plain-language `AiParseError` mapping, and zero retries or polling loops.
+- **Prompt Governance (`PROMPTS.md`):** Documented the exact Messenger-to-JSON system prompt, user turn wrapper, and fact-vs-estimate JSON contract (`due_is_fact`, `duration_is_estimate`, `certainty`, `warnings`).
+
 ## [0.2.0] — 2026-11-29 (Phase 2B — PR #2 `feature/hub-planner-and-common-time` → Merged into `develop`; Awaiting QA & PR #3 Release to `main`)
 - **Build Hygiene:** Added root `.nvmrc` (`22`) and `.npmrc` (`legacy-peer-deps=true`) so Cloudflare Pages and local installs match Node 22 consistently.
 - **Reusable 390px Mobile Calendar (`src/components/MobileCalendarView.jsx`):** Built `[ Week | Month ]` calendar navigation with `>= 48px` touch targets, Prev/Next stepping, `Today` quick-jump pill, multi-cue event/busy density dots, pinned group event accent rings, and WCAG 4.5:1 contrast across all 4 themes (`sage`, `slate`, `sand`, `night`).
