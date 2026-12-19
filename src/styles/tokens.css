@@ -89,6 +89,26 @@
   --notice-warn-fg: #7a4f00;
   --danger-soft-bg: #fdf2ef;
   --danger-fg: #8a2c17; /* 7.4:1 — reserved for separated Danger Zone / Revoke controls only */
+
+  /* Activity Category Pills (all pairs >= 7.3:1 on light themes sage/slate/sand) */
+  --cat-study-bg: #e3ecf8;
+  --cat-study-fg: #1c467e;
+  --cat-study: var(--cat-study-fg);
+  --cat-submit-bg: #fdf1d8;
+  --cat-submit-fg: #6e4700;
+  --cat-submit: var(--cat-submit-fg);
+  --cat-meeting-bg: #dcf0ee;
+  --cat-meeting-fg: #13504b;
+  --cat-meeting: var(--cat-meeting-fg);
+  --cat-chore-bg: #ece9dc;
+  --cat-chore-fg: #464123;
+  --cat-chore: var(--cat-chore-fg);
+  --cat-task-bg: #e6ece8;
+  --cat-task-fg: #234530;
+  --cat-task: var(--cat-task-fg);
+  --cat-personal-bg: #ebe8f3;
+  --cat-personal-fg: #4b3f72;
+  --cat-personal: var(--cat-personal-fg);
 }
 
 /* ---------- Theme: Night ---------- */
@@ -126,6 +146,26 @@
   --notice-warn-fg: #f2c46b;
   --danger-soft-bg: #351c17;
   --danger-fg: #ffb4a1; /* 8.9:1 on danger-soft-bg */
+
+  /* Activity Category Pills (all pairs >= 8.2:1 on night theme) */
+  --cat-study-bg: #1a2a40;
+  --cat-study-fg: #b6d2f5;
+  --cat-study: var(--cat-study-fg);
+  --cat-submit-bg: #3a2f17;
+  --cat-submit-fg: #f5cb78;
+  --cat-submit: var(--cat-submit-fg);
+  --cat-meeting-bg: #163331;
+  --cat-meeting-fg: #9ee0d9;
+  --cat-meeting: var(--cat-meeting-fg);
+  --cat-chore-bg: #2f2d1e;
+  --cat-chore-fg: #ded8ad;
+  --cat-chore: var(--cat-chore-fg);
+  --cat-task-bg: #1f3326;
+  --cat-task-fg: #b3e3bf;
+  --cat-task: var(--cat-task-fg);
+  --cat-personal-bg: #2b2640;
+  --cat-personal-fg: #d1c8f5;
+  --cat-personal: var(--cat-personal-fg);
 }
 
 /* ---------- Scale, layout, density, motion ---------- */
