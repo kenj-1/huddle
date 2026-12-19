@@ -54,6 +54,7 @@ export default function MyPlannerScreen({
   defaultVisibility = 'busy_only',
   onRetry,
   onAddTask,
+  onOpenAutoSchedule,
   onOpenSpacesSettings,
   taskActions,
   subtaskActions,
@@ -258,6 +259,18 @@ export default function MyPlannerScreen({
           Classes
         </button>
       </div>
+
+      {subView !== 'schedule' && courseGroups.length > 0 && onOpenAutoSchedule && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-block"
+          onClick={() =>
+            onOpenAutoSchedule(3, subView === 'calendar' ? selectedDate : null)
+          }
+        >
+          <span aria-hidden="true">✨</span> Auto-schedule free time
+        </button>
+      )}
 
       {/* State: Offline */}
       {!isOnline && (

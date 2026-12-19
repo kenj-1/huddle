@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AiParseBanner from './components/AiParseBanner'
 import AiReviewPreviewSheet from './components/AiReviewPreviewSheet'
 import AuthSheet from './components/AuthSheet'
+import AutoScheduleSheet from './components/AutoScheduleSheet'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
 import SmartPasteSheet from './components/SmartPasteSheet'
@@ -65,6 +66,7 @@ import {
   clearCategoryMemory,
   setCategoryMemoryUser,
 } from './utils/categoryMemory'
+import { addDays, startOfDay } from './utils/dates'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
 import {
   cleanInviteCode,
@@ -187,6 +189,11 @@ export default function App() {
   const [quickAddModal, setQuickAddModal] = useState({ open: false, prefill: null })
   const [smartPasteModal, setSmartPasteModal] = useState({ open: false, draftId: null })
   const [reviewDraftId, setReviewDraftId] = useState(null)
+  const [autoScheduleModal, setAutoScheduleModal] = useState({
+    open: false,
+    daysCount: 3,
+    startDate: null,
+  })
   const [settingsModal, setSettingsModal] = useState(null) // null | { section: 'my_place' | 'shared_spaces', spaceId?: string }
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
   const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
@@ -903,6 +910,84 @@ export default function App() {
     })
   }
 
+  /* ---------- Auto-Scheduler Batch Apply & Relief Actions (WBS 2.3.1 & 2.3.2 + 5s Undo) ---------- */
+
+  const openAutoSchedule = useCallback((daysCount = 3, startDate = null) => {
+    setAutoScheduleModal({
+      open: true,
+      daysCount: Number(daysCount) || 3,
+      startDate: startDate || null,
+    })
+  }, [])
+
+  const closeAutoSchedule = useCallback(() => {
+    setAutoScheduleModal((prev) => (prev.open ? { ...prev, open: false } : prev))
+  }, [])
+
+  const handleApplyAutoSchedule = (taskUpdates = []) => {
+    if (!Array.isArray(taskUpdates) || taskUpdates.length === 0) return
+
+    const updateById = new Map(
+      taskUpdates.map((entry) => [String(entry.taskId), entry]),
+    )
+    const stamp = new Date().toISOString()
+    const previousById = new Map()
+    const nextById = new Map()
+
+    for (const task of tasks) {
+      const patch = updateById.get(String(task.id))
+      if (!patch) continue
+      previousById.set(task.id, task)
+      // Preserve visibility & sharedSpaceId strictly untouched (`Private` stays `Private`).
+      nextById.set(task.id, {
+        ...task,
+        scheduledStart: patch.scheduledStart,
+        scheduledEnd: patch.scheduledEnd,
+        updatedAt: stamp,
+      })
+    }
+
+    if (nextById.size === 0) return
+
+    setTasks((current) =>
+      current.map((task) => nextById.get(task.id) ?? task),
+    )
+
+    for (const nextTask of nextById.values()) {
+      pushPersonalOrQueue(
+        user,
+        { entity: 'task', action: 'upsert', recordId: nextTask.id, payload: nextTask },
+        (uid) => upsertRemoteTask(uid, nextTask),
+      )
+    }
+
+    const count = nextById.size
+    showUndo(
+      `Scheduled ${count} focus ${count === 1 ? 'task' : 'tasks'}.`,
+      () => {
+        setTasks((current) =>
+          current.map((task) => previousById.get(task.id) ?? task),
+        )
+        for (const prevTask of previousById.values()) {
+          pushPersonalOrQueue(
+            user,
+            { entity: 'task', action: 'upsert', recordId: prevTask.id, payload: prevTask },
+            (uid) => upsertRemoteTask(uid, prevTask),
+          )
+        }
+      },
+    )
+  }
+
+  const handleShiftTaskToTomorrow = (taskId) => {
+    const tomorrowIso = addDays(startOfDay(new Date()), 1).toISOString()
+    taskActions.move(taskId, {
+      dueAt: tomorrowIso,
+      hasTime: false,
+      label: 'Tomorrow',
+    })
+  }
+
   /* ---------- AI Review Batch Save & Discard (WBS 2.2.1 & 2.2.3 + 5s Undo) ---------- */
 
   const handleDiscardAiDraft = useCallback(
@@ -1494,6 +1579,7 @@ export default function App() {
             onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
             onDismissAuthBanner={handleContinueLocal}
             onOpenSchedule={() => switchTab('planner', 'schedule')}
+            onOpenAutoSchedule={openAutoSchedule}
             onOpenSpacesSettings={openSpacesSettings}
             onRetry={handleRetry}
             onAdd={openQuickAdd}
@@ -1516,6 +1602,7 @@ export default function App() {
             defaultVisibility={profile.defaultVisibility}
             onRetry={handleRetry}
             onAddTask={openQuickAdd}
+            onOpenAutoSchedule={openAutoSchedule}
             onOpenSpacesSettings={openSpacesSettings}
             taskActions={taskActions}
             subtaskActions={subtaskActions}
@@ -1613,6 +1700,19 @@ export default function App() {
           onClose={closeSmartPaste}
           onOpenReview={switchSmartPasteToReview}
           onSwitchToQuickAdd={switchSmartPasteToQuickAdd}
+        />
+      )}
+
+      {autoScheduleModal.open && (
+        <AutoScheduleSheet
+          tasks={tasks}
+          commitments={commitments}
+          profile={profile}
+          initialDaysCount={autoScheduleModal.daysCount}
+          startDate={autoScheduleModal.startDate}
+          onApplyPlan={handleApplyAutoSchedule}
+          onShiftTaskToTomorrow={handleShiftTaskToTomorrow}
+          onClose={closeAutoSchedule}
         />
       )}
 
