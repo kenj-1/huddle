@@ -295,6 +295,8 @@ export default function TodayScreen({
           task={detailTask}
           subtasks={detailSubtasks}
           spaces={spaces}
+          existingTasks={tasks}
+          existingClasses={commitments}
           onClose={() => setDetailTaskId(null)}
           onSaveTask={actions.edit}
           onUpdateShare={actions.updateShare}
@@ -373,6 +375,7 @@ function CapacityBar({ plannedMinutes, commitmentMinutes, maxDailyMinutes }) {
 function TaskBadges({ task, spaces, now, onShareRequest }) {
   const carried = isCarriedOver(task, now)
   const dueLabel = formatDue(task.dueAt, task.hasTime, now)
+  const isMaybe = task.certainty === 'maybe'
   return (
     <div className="badge-row badge-row-align">
       {task.status === 'started' && (
@@ -405,6 +408,10 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
         spaces={spaces}
         onClick={() => onShareRequest?.(task.id)}
       />
+      <span className={`badge ${isMaybe ? 'badge-maybe' : 'badge-confirmed'}`}>
+        <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
+        {isMaybe ? 'Maybe' : 'Confirmed'}
+      </span>
     </div>
   )
 }
@@ -453,11 +460,11 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
         </button>
         <button
           type="button"
-          className={`btn btn-certainty ${isMaybe ? 'is-maybe' : 'is-confirmed'}`}
+          className={`btn btn-certainty ${isMaybe ? 'is-confirmed' : 'is-maybe'}`}
           onClick={() => actions.toggleCertainty(task.id)}
-          aria-label={isMaybe ? 'Maybe — tap to mark as confirmed' : 'Confirmed — tap to mark as maybe'}
+          aria-label={isMaybe ? 'Currently Maybe — tap to confirm' : 'Currently Confirmed — tap to mark as maybe'}
         >
-          <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span> {isMaybe ? 'Maybe' : 'Confirmed'}
+          <span aria-hidden="true">{isMaybe ? '✓' : '?'}</span> {isMaybe ? 'Confirm' : 'Mark Maybe'}
         </button>
       </div>
       <div className="task-secondary">

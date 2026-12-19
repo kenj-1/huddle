@@ -1971,7 +1971,9 @@ textarea.text-input {
 
 .planner-share-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 6px;
   margin-top: var(--space-2);
 }
 
@@ -2574,4 +2576,81 @@ textarea.text-input {
   margin-top: 2px;
   font-size: var(--font-size-sm);
   color: var(--color-text-muted);
+}
+
+/* ---------- Offline Smart Suggestion Chips (TaskDetailSheet & QuickAddSheet) ---------- */
+.smart-suggest-box {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  display: grid;
+  gap: var(--space-2);
+  animation: huddle-fade-in var(--dur-fast) var(--ease-out);
+}
+
+.smart-suggest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.smart-suggest-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
+.smart-suggest-dismiss {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+}
+
+.smart-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.suggest-chip:active {
+  transform: scale(0.97);
+}
+
+.suggest-chip-accent {
+  border-color: var(--color-primary);
+  background: var(--color-accent-soft);
+  color: var(--color-primary-text);
+}
+
+.smart-suggest-desc-preview {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  line-height: 1.35;
 }
