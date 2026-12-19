@@ -2,14 +2,17 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useAiParseQueue } from '../hooks/useAiParseQueue'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { AI_PARSE_MAX_CHARS } from '../services/aiParseService'
+import { formatApproxBytes, resizeImage } from '../utils/resizeImage'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
 import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
 
 /**
- * Smart Paste bottom sheet for Messenger group chats & LMS announcements (WBS 2.2.1).
+ * Smart Paste & Screenshot Scanner bottom sheet (WBS 2.2.1 & 2.2.2).
  * - Hooked into browser history (`popstate`) via `useBackToClose` for Android Back gesture.
  * - Non-blocking: tapping "Extract Plan" runs `/api/parse` via `aiParseQueue` so users can close
  *   this sheet anytime and keep navigating Today, My Planner, or Hub.
+ * - Images are resized strictly in-browser (<= 1280px JPEG ~0.78), NEVER saved to `localStorage`,
+ *   NEVER uploaded to cloud storage, and cleared from memory once parsed.
  * - Implements all 5 UI states:
  *   1. Empty (encouraging starter prompt)
  *   2. Loading / Parsing (lightweight skeleton + "Keep browsing" background option)
@@ -42,10 +45,14 @@ export default function SmartPasteSheet({
   })
   const [localError, setLocalError] = useState('')
   const [clipboardHint, setClipboardHint] = useState('')
+  const [imageState, setImageState] = useState(null) // { base64Data, mimeType, previewUrl, approxBytes, fileName }
+  const [isPreparingImage, setIsPreparingImage] = useState(false)
 
   const titleId = useId()
   const privacyId = useId()
+  const fileInputId = useId()
   const textareaRef = useRef(null)
+  const fileInputRef = useRef(null)
 
   const overlayKey = 'smart-paste'
   const requestClose = useBackToClose(true, onClose, overlayKey)
@@ -54,7 +61,7 @@ export default function SmartPasteSheet({
   const canReadClipboard =
     typeof navigator !== 'undefined' && typeof navigator.clipboard?.readText === 'function'
 
-  // Auto-preserve unsubmitted pasted draft in localStorage on this device.
+  // Auto-preserve unsubmitted text draft in localStorage (NEVER store base64 images).
   useEffect(() => {
     if (trackedDraft && trackedDraft.status !== 'error') return
     if (text.trim()) {
@@ -68,10 +75,23 @@ export default function SmartPasteSheet({
   const isReady = trackedDraft?.status === 'ready'
   const isError = trackedDraft?.status === 'error' || Boolean(localError)
 
+  // Clear resized screenshot from component memory as soon as extraction succeeds.
+  useEffect(() => {
+    if (!isReady || !imageState) return undefined
+    const timerId = setTimeout(() => {
+      setImageState(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    }, 0)
+    return () => clearTimeout(timerId)
+  }, [isReady, imageState])
+
   const charCount = text.length
   const overLimit = charCount > AI_PARSE_MAX_CHARS
   const trimmedLength = text.trim().length
-  const canSubmit = isOnline && trimmedLength > 0 && !overLimit && !isParsing
+  const hasImage = Boolean(imageState?.base64Data)
+  const needsImageReselect =
+    trackedDraft?.status === 'error' && trackedDraft.hasImage && !hasImage && !trimmedLength
+  const canSubmit = isOnline && (trimmedLength > 0 || hasImage) && !overLimit && !isParsing && !isPreparingImage
 
   const handleTextChange = (event) => {
     setText(event.target.value)
@@ -109,12 +129,41 @@ export default function SmartPasteSheet({
     }
   }
 
+  const handleRemoveImage = () => {
+    setImageState(null)
+    setLocalError('')
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  const handleImageSelect = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setLocalError('')
+    setClipboardHint('')
+    setIsPreparingImage(true)
+    try {
+      const resized = await resizeImage(file)
+      setImageState({
+        ...resized,
+        fileName: file.name || 'screenshot.jpg',
+      })
+    } catch (err) {
+      setLocalError(
+        err?.message || 'Huddle couldn’t use that image. Try choosing a JPG, PNG, or WebP under 10 MB.',
+      )
+      setImageState(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+    } finally {
+      setIsPreparingImage(false)
+    }
+  }
+
   const handleClearText = () => {
     setText('')
     setLocalError('')
     setClipboardHint('')
     removeKey(STORAGE_KEYS.smartPasteDraft)
-    if (trackedDraft?.status === 'error') {
+    if (trackedDraft?.status === 'error' && !hasImage) {
       removeDraft(trackedDraft.id)
       setTrackedDraftId(null)
     }
@@ -123,16 +172,20 @@ export default function SmartPasteSheet({
 
   const handleSubmit = (event) => {
     event?.preventDefault()
-    if (isParsing) return
+    if (isParsing || isPreparingImage) return
 
-    if (!text.trim()) {
-      setLocalError('Paste a message or announcement first so Huddle has something to extract.')
+    if (!text.trim() && !hasImage) {
+      setLocalError(
+        needsImageReselect
+          ? 'Re-select your screenshot first so Huddle can scan it again.'
+          : 'Paste a message or scan a screenshot first so Huddle has something to extract.',
+      )
       textareaRef.current?.focus()
       return
     }
     if (overLimit) {
       setLocalError(
-        `That chat is over ${AI_PARSE_MAX_CHARS.toLocaleString()} characters. Trim a bit and try again.`,
+        `That note is over ${AI_PARSE_MAX_CHARS.toLocaleString()} characters. Trim a bit and try again.`,
       )
       textareaRef.current?.focus()
       return
@@ -141,13 +194,21 @@ export default function SmartPasteSheet({
       return
     }
 
+    const imagePayload = hasImage
+      ? {
+          data: imageState.base64Data,
+          mimeType: imageState.mimeType,
+          approxBytes: imageState.approxBytes,
+        }
+      : null
+
     setLocalError('')
     setClipboardHint('')
     if (trackedDraft?.status === 'error') {
-      const id = retryParse(trackedDraft.id, { text, defaultMinutes })
+      const id = retryParse(trackedDraft.id, { text, image: imagePayload, defaultMinutes })
       setTrackedDraftId(id)
     } else {
-      const id = startParse({ text, defaultMinutes })
+      const id = startParse({ text, image: imagePayload, defaultMinutes })
       setTrackedDraftId(id)
     }
   }
@@ -170,8 +231,10 @@ export default function SmartPasteSheet({
   const handleStartAnother = () => {
     setTrackedDraftId(null)
     setText('')
+    setImageState(null)
     setLocalError('')
     setClipboardHint('')
+    if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
   return (
@@ -182,10 +245,10 @@ export default function SmartPasteSheet({
         <header className="sheet-header">
           <div>
             <h2 id={titleId} className="sheet-title">
-              Paste message or announcement
+              Paste message or scan screenshot
             </h2>
             <p className="sheet-subtitle">
-              Messenger chats, LMS posts, or Taglish reminders → editable tasks
+              Messenger chats, LMS posts, or schedule photos → editable tasks
             </p>
           </div>
           <button
@@ -369,7 +432,7 @@ export default function SmartPasteSheet({
                         type="button"
                         className="btn btn-primary btn-sm"
                         onClick={handleSubmit}
-                        disabled={!isOnline || !trimmedLength || overLimit}
+                        disabled={!isOnline || (!trimmedLength && !hasImage) || overLimit || isPreparingImage}
                       >
                         Try again
                       </button>
@@ -388,20 +451,64 @@ export default function SmartPasteSheet({
               )}
 
               {/* STATE 1: EMPTY ENCOURAGING STARTER PROMPT */}
-              {!trimmedLength && !isError && isOnline && (
+              {!trimmedLength && !hasImage && !isError && isOnline && (
                 <div className="smart-paste-starter">
-                  <p className="switch-title">💬 Drop in the whole messy thread</p>
+                  <p className="switch-title">💬 Paste a thread or scan a screenshot</p>
                   <p className="switch-desc">
-                    Forwarded GC reminders, Canvas announcements, or “baka may quiz sa Friday” — no cleanup needed. You’ll review every detail before saving.
+                    Drop in forwarded GC reminders, Canvas screenshots, or whiteboard notes — no cleanup needed. You’ll review every detail before saving.
                   </p>
                 </div>
               )}
 
               <form className="sheet-stack" style={{ marginTop: 0 }} onSubmit={handleSubmit} noValidate>
+                {/* WBS 2.2.2 Screenshot / Photo Scanner */}
+                <div className="smart-scan-block">
+                  <input
+                    id={fileInputId}
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={handleImageSelect}
+                    aria-describedby={privacyId}
+                  />
+                  {!hasImage ? (
+                    <label
+                      htmlFor={fileInputId}
+                      className={`btn btn-secondary btn-block smart-scan-btn${isPreparingImage ? ' smart-scan-btn-busy' : ''}`}
+                    >
+                      <span aria-hidden="true">📷</span>{' '}
+                      {isPreparingImage ? 'Preparing screenshot…' : 'Scan screenshot / photo'}
+                    </label>
+                  ) : (
+                    <div className="smart-scan-preview">
+                      <img
+                        src={imageState.previewUrl}
+                        alt="Selected screenshot preview"
+                        className="smart-scan-thumb"
+                      />
+                      <div className="smart-scan-meta">
+                        <span className="smart-scan-name">Screenshot ready</span>
+                        <span className="smart-scan-badge">
+                          JPEG · ~{formatApproxBytes(imageState.approxBytes)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-quiet btn-sm smart-scan-remove"
+                        onClick={handleRemoveImage}
+                        aria-label="Remove selected screenshot"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div>
                   <div className="smart-paste-label-row">
                     <label className="field-label" htmlFor={`${titleId}-textarea`} style={{ marginBottom: 0 }}>
-                      Message or announcement
+                      {hasImage ? 'Optional context note' : 'Message or announcement'}
                     </label>
                     {canReadClipboard && (
                       <button
@@ -418,11 +525,15 @@ export default function SmartPasteSheet({
                     id={`${titleId}-textarea`}
                     ref={textareaRef}
                     className="text-input smart-paste-textarea"
-                    rows={5}
+                    rows={hasImage ? 3 : 5}
                     value={text}
                     onChange={handleTextChange}
                     aria-describedby={privacyId}
-                    placeholder="e.g. Guys reminder from Prof Santos: CS 180 reflection paper due Friday 11:59pm on Canvas, plus baka may 30-min thesis group call bukas 8pm"
+                    placeholder={
+                      hasImage
+                        ? 'Optional: e.g. only extract tasks for CS 102'
+                        : 'e.g. Guys reminder from Prof Santos: CS 180 reflection paper due Friday 11:59pm on Canvas, plus baka may 30-min thesis group call bukas 8pm'
+                    }
                   />
 
                   <div className="smart-paste-meta-row">
@@ -454,7 +565,7 @@ export default function SmartPasteSheet({
                 <div id={privacyId} className="smart-paste-privacy">
                   <span aria-hidden="true">🔒</span>
                   <p>
-                    <strong>Private by design:</strong> Your pasted text is sent only to your Huddle proxy to extract tasks, is never stored in server logs, and is never shared with your Shared Space.
+                    <strong>Private by design:</strong> Pasted text and images are sent only to your Huddle <code>/api/parse</code> proxy for extraction, are never saved to Neon or shared with Shared Spaces, and are cleared from memory once parsed.
                   </p>
                 </div>
 

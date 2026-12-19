@@ -10,7 +10,10 @@
 
 export const AI_PARSE_ENDPOINT = '/api/parse'
 export const AI_PARSE_MAX_CHARS = 6000
+export const AI_PARSE_MAX_IMAGE_BASE64_CHARS = 2500000
+export const AI_PARSE_ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 export const AI_PARSE_TIMEOUT_MS = 22000
+export const AI_PARSE_IMAGE_TIMEOUT_MS = 28000
 
 const DEFAULT_TIMEZONE = 'Asia/Manila'
 const DEFAULT_ESTIMATED_MINUTES = 30
@@ -160,11 +163,11 @@ function normalizeClientPayload(payload) {
 }
 
 /**
- * Sends pasted Messenger / announcement text to `POST /api/parse` and returns
- * `{ items, warnings }` separating extracted facts from AI estimates.
+ * Sends pasted Messenger / announcement text and/or a resized screenshot image to
+ * `POST /api/parse` and returns `{ items, warnings }` separating extracted facts from AI estimates.
  *
- * Accepts either `parseTextWithAi({ text, timezone?, referenceDate?, signal?, timeoutMs? })`
- * or `parseTextWithAi(text, { timezone?, referenceDate?, signal?, timeoutMs? })`.
+ * Accepts either `parseTextWithAi({ text?, image?, timezone?, referenceDate?, signal?, timeoutMs? })`
+ * or `parseTextWithAi(text, { image?, timezone?, referenceDate?, signal?, timeoutMs? })`.
  */
 export async function parseTextWithAi(input, options = {}) {
   const params =
@@ -181,16 +184,46 @@ export async function parseTextWithAi(input, options = {}) {
   }
 
   const trimmedText = rawText.trim()
-  if (!trimmedText) {
+
+  let imagePayload = null
+  if (params.image && typeof params.image === 'object') {
+    const mimeType = typeof params.image.mimeType === 'string' ? params.image.mimeType.trim().toLowerCase() : ''
+    const rawData = typeof params.image.data === 'string' ? params.image.data : typeof params.image.base64Data === 'string' ? params.image.base64Data : ''
+    const cleanData = rawData.replace(/\s+/g, '')
+    if (!AI_PARSE_ALLOWED_IMAGE_TYPES.includes(mimeType)) {
+      throw new AiParseError(
+        'Unsupported image format. Please choose a JPG, PNG, or WebP screenshot or photo.',
+        { code: 'INVALID_IMAGE', status: 400 },
+      )
+    }
+    if (!cleanData) {
+      throw new AiParseError(
+        'That screenshot appears empty. Please select another image.',
+        { code: 'INVALID_IMAGE', status: 400 },
+      )
+    }
+    if (cleanData.length > AI_PARSE_MAX_IMAGE_BASE64_CHARS) {
+      throw new AiParseError(
+        'That screenshot is too large even after resizing. Try cropping it or choosing a smaller image.',
+        { code: 'TOO_LONG', status: 413 },
+      )
+    }
+    imagePayload = {
+      mimeType,
+      data: cleanData,
+    }
+  }
+
+  if (!trimmedText && !imagePayload) {
     throw new AiParseError(
-      'Paste a message or announcement first so Huddle has something to extract.',
+      'Paste a message or attach a screenshot first so Huddle has something to extract.',
       { code: 'EMPTY_TEXT', status: 400 },
     )
   }
 
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     throw new AiParseError(
-      'You appear to be offline. AI chat parsing needs an internet connection, or you can use Quick Add right now.',
+      'You appear to be offline. AI extraction needs an internet connection, or you can use Quick Add right now.',
       { code: 'OFFLINE' },
     )
   }
@@ -200,10 +233,11 @@ export async function parseTextWithAi(input, options = {}) {
       ? params.timezone.trim()
       : detectBrowserTimezone()
   const referenceDate = normalizeReferenceDateInput(params.referenceDate)
+  const defaultTimeout = imagePayload ? AI_PARSE_IMAGE_TIMEOUT_MS : AI_PARSE_TIMEOUT_MS
   const timeoutMs =
     Number.isFinite(Number(params.timeoutMs)) && Number(params.timeoutMs) > 0
       ? Number(params.timeoutMs)
-      : AI_PARSE_TIMEOUT_MS
+      : defaultTimeout
 
   const controller = new AbortController()
   let timedOut = false
@@ -222,6 +256,13 @@ export async function parseTextWithAi(input, options = {}) {
     controller.abort()
   }, timeoutMs)
 
+  const requestBody = {
+    timezone,
+    referenceDate,
+  }
+  if (trimmedText) requestBody.text = trimmedText
+  if (imagePayload) requestBody.image = imagePayload
+
   let response
   try {
     response = await fetch(AI_PARSE_ENDPOINT, {
@@ -230,11 +271,7 @@ export async function parseTextWithAi(input, options = {}) {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
-      body: JSON.stringify({
-        text: trimmedText,
-        timezone,
-        referenceDate,
-      }),
+      body: JSON.stringify(requestBody),
       signal: controller.signal,
     })
   } catch (err) {

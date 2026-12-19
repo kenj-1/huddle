@@ -13,13 +13,15 @@ export default function AiParseBanner({
 }) {
   if (!primaryDraft) return null
 
-  const { id, status, items } = primaryDraft
+  const { id, status, items, hasImage } = primaryDraft
 
   if (status === 'parsing') {
     const label =
       parsingCount > 1
-        ? `Parsing ${parsingCount} messages…`
-        : 'Parsing your pasted message…'
+        ? `Extracting ${parsingCount} items…`
+        : hasImage
+          ? 'Scanning your screenshot…'
+          : 'Parsing your pasted message…'
     return (
       <div className="ai-banner-wrap" role="status" aria-live="polite">
         <button
@@ -50,12 +52,16 @@ export default function AiParseBanner({
     if (parsingCount > 0) extraNotes.push(`${parsingCount} parsing…`)
     const title = hasItems
       ? `Ready to review · ${itemCount} extracted ${itemCount === 1 ? 'task' : 'tasks'}`
-      : 'Finished checking message · 0 tasks found'
+      : hasImage
+        ? 'Finished scanning screenshot · 0 tasks found'
+        : 'Finished checking message · 0 tasks found'
     const subtitle = hasItems
       ? extraNotes.length > 0
         ? `Tap to edit & approve · ${extraNotes.join(' · ')}`
         : 'Tap to review, edit details & save'
-      : 'Tap to edit your pasted text or use Quick Add'
+      : hasImage
+        ? 'Tap to re-scan or use Quick Add'
+        : 'Tap to edit your pasted text or use Quick Add'
 
     return (
       <div className="ai-banner-wrap" role="status" aria-live="polite">
@@ -103,7 +109,9 @@ export default function AiParseBanner({
           </span>
           <span className="ai-banner-copy">
             <span className="ai-banner-title">Couldn’t finish extracting plan</span>
-            <span className="ai-banner-sub">Your pasted text is safe — tap to retry</span>
+            <span className="ai-banner-sub">
+              {hasImage ? 'Tap to re-check your screenshot' : 'Your pasted text is safe — tap to retry'}
+            </span>
           </span>
           <span className="ai-banner-cta" aria-hidden="true">
             Retry

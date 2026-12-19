@@ -20,15 +20,37 @@ const MAX_DRAFTS = 5
 
 const listeners = new Set()
 const activeControllers = new Map()
+// Strictly in-memory only — base64 images are NEVER persisted to localStorage.
+const ephemeralImages = new Map()
 
 let initialized = false
 let draftsState = []
 let cachedSnapshot = null
 
-function makeSnippetPreview(text, maxLen = 54) {
+function makeSnippetPreview(text, { hasImage = false, maxLen = 54 } = {}) {
   const oneLine = String(text || '').replace(/\s+/g, ' ').trim()
-  if (!oneLine) return 'Pasted message'
-  return oneLine.length > maxLen ? `${oneLine.slice(0, maxLen - 1)}…` : oneLine
+  if (!oneLine) return hasImage ? 'Screenshot scan' : 'Pasted message'
+  const prefix = hasImage ? 'Screenshot · ' : ''
+  const avail = Math.max(16, maxLen - prefix.length)
+  const body = oneLine.length > avail ? `${oneLine.slice(0, avail - 1)}…` : oneLine
+  return `${prefix}${body}`
+}
+
+function normalizeEphemeralImage(image) {
+  if (!image || typeof image !== 'object') return null
+  const mimeType = typeof image.mimeType === 'string' ? image.mimeType.trim().toLowerCase() : ''
+  const data =
+    typeof image.data === 'string'
+      ? image.data
+      : typeof image.base64Data === 'string'
+        ? image.base64Data
+        : ''
+  if (!mimeType || !data) return null
+  return {
+    mimeType,
+    data,
+    approxBytes: Number.isFinite(Number(image.approxBytes)) ? Math.round(Number(image.approxBytes)) : null,
+  }
 }
 
 function splitDueIsoToInputs(dueAtIso) {
@@ -143,20 +165,29 @@ function normalizeStoredDraft(raw) {
 
   // If the page reloaded while a fetch was in-flight, transition cleanly to an actionable retry state.
   const isOrphanedParsing = status === 'parsing' && !activeControllers.has(String(raw.id))
+  const hasImage = Boolean(raw.hasImage)
+  const imageApproxBytes =
+    Number.isFinite(Number(raw.imageApproxBytes)) && Number(raw.imageApproxBytes) > 0
+      ? Math.round(Number(raw.imageApproxBytes))
+      : null
 
   return {
     id: String(raw.id),
     status: isOrphanedParsing ? 'error' : status,
     sourceText,
+    hasImage,
+    imageApproxBytes,
     snippetPreview:
       typeof raw.snippetPreview === 'string' && raw.snippetPreview.trim()
         ? raw.snippetPreview.trim()
-        : makeSnippetPreview(sourceText),
+        : makeSnippetPreview(sourceText, { hasImage }),
     defaultMinutes: Number(raw.defaultMinutes) || DEFAULT_ESTIMATE_MINUTES,
     createdAt: raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updatedAt || new Date().toISOString(),
     error: isOrphanedParsing
-      ? 'Page refreshed before extraction finished. Tap Try again to resume.'
+      ? hasImage
+        ? 'Page refreshed before scanning finished. Re-select your screenshot to try again.'
+        : 'Page refreshed before extraction finished. Tap Try again to resume.'
       : typeof raw.error === 'string'
         ? raw.error
         : null,
@@ -252,20 +283,35 @@ export function subscribeAiParseQueue(listener) {
   return () => listeners.delete(listener)
 }
 
-function runBackgroundParse(draftId, text, defaultMinutes) {
+function runBackgroundParse(draftId, text, image, defaultMinutes) {
   const existingController = activeControllers.get(draftId)
   if (existingController) existingController.abort()
 
   const controller = new AbortController()
   activeControllers.set(draftId, controller)
 
+  const normalizedImage = normalizeEphemeralImage(image)
+  if (normalizedImage) {
+    ephemeralImages.set(draftId, {
+      mimeType: normalizedImage.mimeType,
+      data: normalizedImage.data,
+    })
+  } else {
+    ephemeralImages.delete(draftId)
+  }
+
+  const imageForRequest = ephemeralImages.get(draftId) ?? null
+
   parseTextWithAi({
     text,
+    image: imageForRequest,
     signal: controller.signal,
   })
     .then((result) => {
       if (activeControllers.get(draftId) !== controller) return
       activeControllers.delete(draftId)
+      // Always clear raw image data from memory once parsed.
+      ephemeralImages.delete(draftId)
       const nowIso = new Date().toISOString()
       const reviewItems = result.items.map((item) => toEditableReviewItem(item, defaultMinutes))
       const next = draftsState.map((draft) =>
@@ -289,6 +335,8 @@ function runBackgroundParse(draftId, text, defaultMinutes) {
     .catch((err) => {
       if (activeControllers.get(draftId) !== controller) return
       activeControllers.delete(draftId)
+      // Clear ephemeral base64 copy from queue memory; SmartPasteSheet holds its own preview if user retries.
+      ephemeralImages.delete(draftId)
       if (controller.signal.aborted || err?.code === 'CANCELLED') return
       const nowIso = new Date().toISOString()
       const message =
@@ -311,12 +359,15 @@ function runBackgroundParse(draftId, text, defaultMinutes) {
 
 /**
  * Enqueues a non-blocking AI extraction job and starts `POST /api/parse` in the background.
+ * Image data is kept strictly in memory while parsing and never written to `localStorage`.
  * Returns the created `draftId`.
  */
-export function startAiParse({ text, defaultMinutes = DEFAULT_ESTIMATE_MINUTES } = {}) {
+export function startAiParse({ text = '', image = null, defaultMinutes = DEFAULT_ESTIMATE_MINUTES } = {}) {
   ensureInitialized()
   const rawText = typeof text === 'string' ? text : ''
   const trimmed = rawText.trim()
+  const normalizedImage = normalizeEphemeralImage(image)
+  const hasImage = Boolean(normalizedImage)
   const nowIso = new Date().toISOString()
   const id = newId()
 
@@ -327,7 +378,9 @@ export function startAiParse({ text, defaultMinutes = DEFAULT_ESTIMATE_MINUTES }
     id,
     status: 'parsing',
     sourceText: trimmed.slice(0, AI_PARSE_MAX_CHARS),
-    snippetPreview: makeSnippetPreview(trimmed),
+    hasImage,
+    imageApproxBytes: normalizedImage?.approxBytes ?? null,
+    snippetPreview: makeSnippetPreview(trimmed, { hasImage }),
     defaultMinutes: Number(defaultMinutes) || DEFAULT_ESTIMATE_MINUTES,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -340,22 +393,24 @@ export function startAiParse({ text, defaultMinutes = DEFAULT_ESTIMATE_MINUTES }
 
   removeKey(STORAGE_KEYS.smartPasteDraft)
   persistDrafts([draft, ...keptDrafts])
-  runBackgroundParse(id, rawText, draft.defaultMinutes)
+  runBackgroundParse(id, rawText, normalizedImage, draft.defaultMinutes)
   return id
 }
 
 /**
- * Explicitly retries an existing draft (optionally with updated pasted text).
+ * Explicitly retries an existing draft (optionally with updated pasted text and/or screenshot).
  */
-export function retryAiParse(draftId, { text, defaultMinutes } = {}) {
+export function retryAiParse(draftId, { text, image = null, defaultMinutes } = {}) {
   ensureInitialized()
   const existing = draftsState.find((d) => d.id === String(draftId))
   if (!existing) {
-    return startAiParse({ text, defaultMinutes })
+    return startAiParse({ text, image, defaultMinutes })
   }
 
   const nextText = typeof text === 'string' ? text : existing.sourceText
   const trimmed = String(nextText || '').trim()
+  const normalizedImage = normalizeEphemeralImage(image)
+  const hasImage = Boolean(normalizedImage)
   const mins = Number(defaultMinutes) || existing.defaultMinutes || DEFAULT_ESTIMATE_MINUTES
   const nowIso = new Date().toISOString()
 
@@ -363,7 +418,9 @@ export function retryAiParse(draftId, { text, defaultMinutes } = {}) {
     ...existing,
     status: 'parsing',
     sourceText: trimmed.slice(0, AI_PARSE_MAX_CHARS),
-    snippetPreview: makeSnippetPreview(trimmed),
+    hasImage,
+    imageApproxBytes: normalizedImage?.approxBytes ?? null,
+    snippetPreview: makeSnippetPreview(trimmed, { hasImage }),
     defaultMinutes: mins,
     updatedAt: nowIso,
     error: null,
@@ -372,7 +429,7 @@ export function retryAiParse(draftId, { text, defaultMinutes } = {}) {
 
   removeKey(STORAGE_KEYS.smartPasteDraft)
   persistDrafts(draftsState.map((d) => (d.id === existing.id ? updatedDraft : d)))
-  runBackgroundParse(existing.id, nextText, mins)
+  runBackgroundParse(existing.id, nextText, normalizedImage, mins)
   return existing.id
 }
 
@@ -389,6 +446,7 @@ export function cancelAiParse(draftId) {
     activeControllers.delete(id)
     controller.abort()
   }
+  ephemeralImages.delete(id)
   const preservedText = existing?.sourceText || ''
   if (preservedText) {
     writeJSON(STORAGE_KEYS.smartPasteDraft, preservedText)
@@ -432,6 +490,7 @@ export function removeAiDraft(draftId) {
     activeControllers.delete(id)
     controller.abort()
   }
+  ephemeralImages.delete(id)
   const removed = draftsState.find((d) => d.id === id) ?? null
   if (removed) {
     persistDrafts(draftsState.filter((d) => d.id !== id))
