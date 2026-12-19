@@ -6,6 +6,7 @@ import { parseQuickAdd } from '../utils/parseQuickAdd'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
 import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
+import { getTaskSuggestions } from '../utils/taskSuggestions'
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90, 120]
 
@@ -73,6 +74,8 @@ function hasDraftContent(draft) {
 export default function QuickAddSheet({
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
   spaces = [],
+  existingTasks = [],
+  existingClasses = [],
   prefill = null,
   onClose,
   onSave,
@@ -93,6 +96,7 @@ export default function QuickAddSheet({
       : null,
   )
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
 
   const inputRef = useRef(null)
   const titleId = useId()
@@ -124,6 +128,24 @@ export default function QuickAddSheet({
     () => parseQuickAdd(draft.text, { ignoredText: draft.ignoredDates }),
     [draft.text, draft.ignoredDates],
   )
+  const suggestions = useMemo(
+    () =>
+      getTaskSuggestions({
+        rawTitle: parsed.cleanTitle || draft.text,
+        existingTasks,
+        existingClasses,
+        courseOrSubject: draft.course,
+      }),
+    [parsed.cleanTitle, draft.text, existingTasks, existingClasses, draft.course],
+  )
+  const visibleTitleSuggestions = dismissedSuggestions.titles
+    ? []
+    : suggestions.titleSuggestions
+  const showCourseChip =
+    Boolean(suggestions.courseSuggestion) &&
+    !dismissedSuggestions.course &&
+    draft.course.trim().length === 0
+  const hasAnySuggestion = visibleTitleSuggestions.length > 0 || showCourseChip
   const canSave = parsed.cleanTitle.length > 0
   const typedDueLabel = parsed.parsedDate
     ? formatDue(parsed.parsedDate, parsed.hasTime)
@@ -134,7 +156,18 @@ export default function QuickAddSheet({
 
   const handleTextChange = (event) => {
     const text = event.target.value
+    setDismissedSuggestions({})
     update(text.trim() ? { text } : { text, ignoredDates: [] })
+  }
+
+  const handleApplyTitleSuggestion = (candidate) => {
+    const nextText =
+      parsed.matchedText && parsed.parsedDate
+        ? `${candidate} ${parsed.matchedText}`
+        : candidate
+    update({ text: nextText })
+    setDismissedSuggestions((prev) => ({ ...prev, titles: true }))
+    inputRef.current?.focus()
   }
 
   const dismissDate = () => {
@@ -287,6 +320,48 @@ export default function QuickAddSheet({
             <p className="qa-saves-as" aria-live="polite">
               Saves as “{parsed.cleanTitle}”
             </p>
+          )}
+
+          {hasAnySuggestion && (
+            <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
+              <div className="smart-suggest-head">
+                <span className="smart-suggest-label">
+                  <span aria-hidden="true">✨</span> Based on your pattern
+                </span>
+                <button
+                  type="button"
+                  className="smart-suggest-dismiss"
+                  onClick={() => setDismissedSuggestions({ titles: true, course: true })}
+                  aria-label="Dismiss suggestions"
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </div>
+              <div className="smart-suggest-row">
+                {visibleTitleSuggestions.map((candidate) => (
+                  <button
+                    key={candidate}
+                    type="button"
+                    className="suggest-chip"
+                    onClick={() => handleApplyTitleSuggestion(candidate)}
+                  >
+                    <span aria-hidden="true">✨</span> {candidate}
+                  </button>
+                ))}
+                {showCourseChip && (
+                  <button
+                    type="button"
+                    className="suggest-chip suggest-chip-accent"
+                    onClick={() => {
+                      update({ course: suggestions.courseSuggestion })
+                      setDismissedSuggestions((prev) => ({ ...prev, course: true }))
+                    }}
+                  >
+                    <span aria-hidden="true">#</span> Set course: {suggestions.courseSuggestion}
+                  </button>
+                )}
+              </div>
+            </div>
           )}
 
           <p id={hintId} className="qa-hint">
