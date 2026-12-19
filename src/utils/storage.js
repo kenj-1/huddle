@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   selectedSpaceId: 'huddle.selectedSpaceId.v1',
   aiParseQueue: 'huddle.aiParseQueue.v1',
   smartPasteDraft: 'huddle.smartPasteDraft.v1',
+  categoryMemoryPrefix: 'huddle.categoryMemory.v1',
 }
 
 export function readJSON(key, fallback) {

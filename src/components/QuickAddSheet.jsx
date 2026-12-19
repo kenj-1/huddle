@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatDue } from '../utils/dates'
-import { parseQuickAdd } from '../utils/parseQuickAdd'
+import { parseQuickAddText } from '../utils/parseQuickAdd'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
 import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
@@ -14,6 +14,7 @@ function buildEmptyDraft(defaultMinutes = DEFAULT_ESTIMATE_MINUTES) {
     text: '',
     course: '',
     estimatedMinutes: defaultMinutes,
+    manualDuration: false,
     certainty: 'confirmed',
     visibility: 'private',
     sharedSpaceId: null,
@@ -32,6 +33,7 @@ function loadDraft(defaultMinutes, prefill = null) {
     return {
       ...base,
       estimatedMinutes: Number(prefill.estimatedMinutes) || defaultMinutes,
+      manualDuration: Boolean(prefill.estimatedMinutes),
       visibility: share.visibility,
       sharedSpaceId: share.sharedSpaceId,
     }
@@ -48,6 +50,7 @@ function loadDraft(defaultMinutes, prefill = null) {
     ...saved,
     text: typeof saved.text === 'string' ? saved.text : '',
     course: typeof saved.course === 'string' ? saved.course : '',
+    manualDuration: Boolean(saved.manualDuration),
     visibility: share.visibility,
     sharedSpaceId: share.sharedSpaceId,
     ignoredDates: Array.isArray(saved.ignoredDates) ? saved.ignoredDates : [],
@@ -124,12 +127,23 @@ export default function QuickAddSheet({
   }, [draft, prefill])
 
   const parsed = useMemo(
-    () => parseQuickAdd(draft.text, { ignoredText: draft.ignoredDates }),
+    () => parseQuickAddText(draft.text, { ignoredText: draft.ignoredDates }),
     [draft.text, draft.ignoredDates],
   )
   const canSave = parsed.cleanTitle.length > 0
-  const typedDueLabel = parsed.parsedDate
+  const detectedMinutes = parsed.estimatedMinutes
+  const effectiveEstimatedMinutes =
+    !draft.manualDuration && detectedMinutes
+      ? detectedMinutes
+      : Number(draft.estimatedMinutes) || defaultMinutes
+
+  const typedBaseDueLabel = parsed.parsedDate
     ? formatDue(parsed.parsedDate, parsed.hasTime)
+    : null
+  const typedDueLabel = typedBaseDueLabel
+    ? detectedMinutes || draft.manualDuration
+      ? `${typedBaseDueLabel} · ${effectiveEstimatedMinutes}m`
+      : typedBaseDueLabel
     : null
   const activeDueLabel = typedDueLabel || prefillSlot?.slotLabel || null
 
@@ -137,7 +151,11 @@ export default function QuickAddSheet({
 
   const handleTextChange = (event) => {
     const text = event.target.value
-    update(text.trim() ? { text } : { text, ignoredDates: [] })
+    update(
+      text.trim()
+        ? { text }
+        : { text, ignoredDates: [], manualDuration: false, estimatedMinutes: defaultMinutes },
+    )
   }
 
   const dismissDate = () => {
@@ -168,7 +186,7 @@ export default function QuickAddSheet({
         scheduledStart = dueAt
         scheduledEnd = new Date(
           parsed.parsedDate.getTime() +
-            (Number(draft.estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES) * 60_000,
+            (Number(effectiveEstimatedMinutes) || DEFAULT_ESTIMATE_MINUTES) * 60_000,
         ).toISOString()
       }
     } else if (prefillSlot?.dueAt) {
@@ -176,10 +194,10 @@ export default function QuickAddSheet({
       hasTime = prefillSlot.hasTime
       scheduledStart = prefillSlot.scheduledStart
       scheduledEnd =
-        prefillSlot.scheduledStart && draft.estimatedMinutes
+        prefillSlot.scheduledStart && effectiveEstimatedMinutes
           ? new Date(
               new Date(prefillSlot.scheduledStart).getTime() +
-                Number(draft.estimatedMinutes) * 60_000,
+                Number(effectiveEstimatedMinutes) * 60_000,
             ).toISOString()
           : prefillSlot.scheduledEnd
     }
@@ -191,7 +209,7 @@ export default function QuickAddSheet({
       scheduledStart,
       scheduledEnd,
       course: draft.course.trim() || null,
-      estimatedMinutes: draft.estimatedMinutes,
+      estimatedMinutes: effectiveEstimatedMinutes,
       certainty: draft.certainty,
       visibility: effectiveShare.visibility,
       sharedSpaceId: effectiveShare.sharedSpaceId,
@@ -295,8 +313,8 @@ export default function QuickAddSheet({
           <p id={hintId} className="qa-hint">
             {restored ? '↺ Picked up your saved draft. ' : ''}
             {prefillSlot && !typedDueLabel
-              ? `Pre-filled for ${prefillSlot.slotLabel} (${draft.estimatedMinutes}m) — just type a title.`
-              : 'Just a title is enough — dates like “tomorrow 3pm” are picked up automatically.'}
+              ? `Pre-filled for ${prefillSlot.slotLabel} (${effectiveEstimatedMinutes}m) — just type a title.`
+              : 'Just a title is enough — dates like “tomorrow 3pm” or “ugma 7-8am” are picked up automatically.'}
           </p>
 
           {onOpenSmartPaste && (
@@ -370,8 +388,8 @@ export default function QuickAddSheet({
                       key={minutes}
                       type="button"
                       className="option-btn"
-                      aria-pressed={draft.estimatedMinutes === minutes}
-                      onClick={() => update({ estimatedMinutes: minutes })}
+                      aria-pressed={effectiveEstimatedMinutes === minutes}
+                      onClick={() => update({ estimatedMinutes: minutes, manualDuration: true })}
                     >
                       {minutes}m
                     </button>

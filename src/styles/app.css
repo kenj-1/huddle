@@ -3072,6 +3072,86 @@ textarea.text-input {
   gap: var(--space-3);
 }
 
+.ai-category-section {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ai-category-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ai-category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--cat-pill-fg, var(--color-border-strong));
+  border-radius: var(--radius-pill);
+  background: var(--cat-pill-bg, var(--color-surface-2));
+  color: var(--cat-pill-fg, var(--color-text));
+  font-size: var(--font-size-sm);
+  font-weight: 750;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ai-category-pill:active {
+  transform: scale(0.97);
+}
+
+.ai-category-caret {
+  font-size: 0.78rem;
+  opacity: 0.85;
+}
+
+.ai-category-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  animation: huddle-fade-in var(--dur-fast) var(--ease-out);
+}
+
+.ai-category-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--touch-min);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.ai-category-option:active {
+  transform: scale(0.97);
+}
+
+.ai-category-option.is-selected {
+  border-color: var(--cat-pill-fg, var(--color-primary));
+  background: var(--cat-pill-bg, var(--color-accent-soft));
+  color: var(--cat-pill-fg, var(--color-primary-text));
+  font-weight: 750;
+}
+
+.ai-category-check {
+  margin-left: auto;
+  font-weight: 800;
+}
+
 .ai-field-head {
   display: flex;
   flex-wrap: wrap;

@@ -8,6 +8,12 @@
  * - Friendly timeout and calm, plain-language error messages; never logs raw pasted chat text.
  */
 
+import {
+  applyCategoryHints,
+  getTopCategoryHints,
+  normalizeTaskCategory,
+} from '../utils/categoryMemory'
+
 export const AI_PARSE_ENDPOINT = '/api/parse'
 export const AI_PARSE_MAX_CHARS = 6000
 export const AI_PARSE_MAX_IMAGE_BASE64_CHARS = 2500000
@@ -135,9 +141,13 @@ function normalizeClientItem(item) {
     : []
 
   const notes = typeof item.notes === 'string' && item.notes.trim() ? item.notes.trim() : null
+  const category = normalizeTaskCategory(item.category)
+  const categoryIsEstimate = item.category_is_estimate !== false
 
-  return {
+  return applyCategoryHints({
     title,
+    category,
+    category_is_estimate: categoryIsEstimate,
     course_or_subject: courseOrSubject,
     due_at_iso: dueAtIso,
     due_is_fact: dueIsFact,
@@ -147,7 +157,7 @@ function normalizeClientItem(item) {
     starter_step_text: starterStepText,
     subtasks,
     notes,
-  }
+  })
 }
 
 function normalizeClientPayload(payload) {
@@ -262,6 +272,13 @@ export async function parseTextWithAi(input, options = {}) {
   }
   if (trimmedText) requestBody.text = trimmedText
   if (imagePayload) requestBody.image = imagePayload
+
+  const categoryHints = Array.isArray(params.userCategoryHints)
+    ? params.userCategoryHints.slice(0, 20)
+    : getTopCategoryHints(20)
+  if (categoryHints.length > 0) {
+    requestBody.userCategoryHints = categoryHints
+  }
 
   let response
   try {

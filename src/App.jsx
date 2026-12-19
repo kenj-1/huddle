@@ -61,6 +61,10 @@ import {
   updateSpaceSettings,
   writeSpacesCache,
 } from './services/spaceService'
+import {
+  clearCategoryMemory,
+  setCategoryMemoryUser,
+} from './utils/categoryMemory'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
 import {
   cleanInviteCode,
@@ -211,6 +215,7 @@ export default function App() {
   useEffect(() => {
     userRef.current = user
     setSpaceSessionUser(user)
+    setCategoryMemoryUser(user)
   }, [user])
 
   // Subscribe to mutationQueue status & install automatic online/load flush (zero polling).
@@ -734,7 +739,10 @@ export default function App() {
   }
 
   const handleSignOut = async () => {
+    const signedOutUid = user?.id ?? null
     await signOutUser().catch(() => null)
+    clearCategoryMemory(signedOutUid)
+    setCategoryMemoryUser(null)
     setSpaceSessionUser(null)
     setUser(null)
     setSpaces(readSpacesCache(null))
@@ -923,6 +931,7 @@ export default function App() {
       })
       const task = createLocalTask({
         title: payload.title,
+        category: payload.category || null,
         course: payload.course,
         dueAt: payload.dueAt,
         hasTime: payload.hasTime,

@@ -1,6 +1,12 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
+import {
+  getTaskCategoryMeta,
+  learnCategoryCorrection,
+  normalizeTaskCategory,
+  TASK_CATEGORIES,
+} from '../utils/categoryMemory'
 import { combineDateAndTime, formatDue } from '../utils/dates'
 import { describeShare, normalizeShare } from '../utils/spaceModel'
 import {
@@ -79,6 +85,7 @@ export default function AiReviewPreviewSheet({
 }) {
   const [stepDrafts, setStepDrafts] = useState({})
   const [sharePicker, setSharePicker] = useState(null) // null | { scope: 'all' } | { scope: 'item', itemId: string }
+  const [openCategoryItemId, setOpenCategoryItemId] = useState(null)
 
   const titleId = useId()
   const closeBtnRef = useRef(null)
@@ -214,6 +221,13 @@ export default function AiReviewPreviewSheet({
     if (validIncludedItems.length === 0 || hasBlankIncludedTitle) return
 
     const approvedPayloads = validIncludedItems.map((item) => {
+      const cleanTitle = item.title.trim()
+      const finalCategory = normalizeTaskCategory(item.category)
+      const initialCategory = normalizeTaskCategory(item.initialCategory ?? finalCategory)
+      if (item.categoryEdited && finalCategory !== initialCategory) {
+        learnCategoryCorrection(cleanTitle, finalCategory)
+      }
+
       const { dueAt, hasTime } = combineDateAndTime(item.dateValue, item.timeValue)
       const cleanCourse = item.course.trim()
       const share = resolveItemShare(item)
@@ -225,7 +239,8 @@ export default function AiReviewPreviewSheet({
         )
 
       return {
-        title: item.title.trim(),
+        title: cleanTitle,
+        category: finalCategory,
         course:
           cleanCourse && cleanCourse.toLowerCase() !== DEFAULT_COURSE.toLowerCase()
             ? cleanCourse
@@ -367,6 +382,8 @@ export default function AiReviewPreviewSheet({
                   ? 'estimate'
                   : 'fact'
               const activeSubtaskCount = item.subtasks.filter((s) => s.trim().length > 0).length
+              const categoryMeta = getTaskCategoryMeta(item.category)
+              const isCategoryPickerOpen = openCategoryItemId === item.id
 
               return (
                 <article
@@ -403,11 +420,81 @@ export default function AiReviewPreviewSheet({
 
                   {!item.included ? (
                     <p className="ai-excluded-summary">
+                      <span aria-hidden="true">{categoryMeta.icon} </span>
+                      <span>{categoryMeta.label} · </span>
                       <span className="ai-excluded-title">{item.title || 'Untitled task'}</span>
                       {formattedDuePreview ? ` · ${formattedDuePreview}` : ''} — skipped on save
                     </p>
                   ) : (
                     <div className="ai-card-fields">
+                      {/* 0. Tappable Multi-Cue Activity Category Pill + Local Learning Picker */}
+                      <div className="ai-category-section">
+                        <div className="ai-category-row">
+                          <button
+                            type="button"
+                            className="ai-category-pill"
+                            style={{
+                              '--cat-pill-bg': `var(${categoryMeta.cssVar}-bg)`,
+                              '--cat-pill-fg': `var(${categoryMeta.cssVar}-fg)`,
+                            }}
+                            aria-expanded={isCategoryPickerOpen}
+                            aria-label={`Activity category: ${categoryMeta.label}. Tap to change`}
+                            onClick={() =>
+                              setOpenCategoryItemId((prev) => (prev === item.id ? null : item.id))
+                            }
+                          >
+                            <span aria-hidden="true">{categoryMeta.icon}</span>
+                            <span>{categoryMeta.label}</span>
+                            <span className="ai-category-caret" aria-hidden="true">
+                              {isCategoryPickerOpen ? '▴' : '▾'}
+                            </span>
+                          </button>
+                          <TrustBadge kind={item.categoryEdited ? 'edited' : 'estimate'} />
+                        </div>
+
+                        {isCategoryPickerOpen && (
+                          <div
+                            className="ai-category-picker"
+                            role="group"
+                            aria-label={`Choose activity category for ${item.title || `item ${index + 1}`}`}
+                          >
+                            {TASK_CATEGORIES.map((option) => {
+                              const isSelected = option.id === categoryMeta.id
+                              return (
+                                <button
+                                  key={option.id}
+                                  type="button"
+                                  className={`ai-category-option${isSelected ? ' is-selected' : ''}`}
+                                  style={{
+                                    '--cat-pill-bg': `var(${option.cssVar}-bg)`,
+                                    '--cat-pill-fg': `var(${option.cssVar}-fg)`,
+                                  }}
+                                  aria-pressed={isSelected}
+                                  onClick={() => {
+                                    const baseCat = normalizeTaskCategory(
+                                      item.initialCategory ?? item.category,
+                                    )
+                                    updateItem(item.id, {
+                                      category: option.id,
+                                      categoryEdited: option.id !== baseCat,
+                                    })
+                                    setOpenCategoryItemId(null)
+                                  }}
+                                >
+                                  <span aria-hidden="true">{option.icon}</span>
+                                  <span>{option.label}</span>
+                                  {isSelected && (
+                                    <span className="ai-category-check" aria-hidden="true">
+                                      ✓
+                                    </span>
+                                  )}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+
                       {/* 1. Title */}
                       <div>
                         <div className="ai-field-head">

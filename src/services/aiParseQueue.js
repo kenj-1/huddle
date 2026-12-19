@@ -11,6 +11,7 @@
  */
 
 import { AI_PARSE_MAX_CHARS, parseTextWithAi } from './aiParseService'
+import { applyCategoryHints, normalizeTaskCategory } from '../utils/categoryMemory'
 import { toDateInputValue, toTimeInputValue } from '../utils/dates'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
@@ -77,12 +78,21 @@ function cleanSubtaskList(rawList) {
 }
 
 export function toEditableReviewItem(rawItem, defaultMinutes = DEFAULT_ESTIMATE_MINUTES) {
-  const title = typeof rawItem?.title === 'string' ? rawItem.title.trim() : ''
+  const hintedItem = rawItem?.categoryEdited ? rawItem : applyCategoryHints(rawItem || {})
+  const title = typeof hintedItem?.title === 'string' ? hintedItem.title.trim() : ''
+  const category = normalizeTaskCategory(hintedItem?.category)
+  const initialCategory = normalizeTaskCategory(
+    hintedItem?.initialCategory ?? rawItem?.initialCategory ?? category,
+  )
+  const categoryIsEstimate =
+    typeof hintedItem?.categoryIsEstimate === 'boolean'
+      ? hintedItem.categoryIsEstimate
+      : hintedItem?.category_is_estimate !== false
   const course =
-    typeof rawItem?.course_or_subject === 'string' && rawItem.course_or_subject.trim()
-      ? rawItem.course_or_subject.trim()
-      : typeof rawItem?.course === 'string' && rawItem.course.trim()
-        ? rawItem.course.trim()
+    typeof hintedItem?.course_or_subject === 'string' && hintedItem.course_or_subject.trim()
+      ? hintedItem.course_or_subject.trim()
+      : typeof hintedItem?.course === 'string' && hintedItem.course.trim()
+        ? hintedItem.course.trim()
         : ''
   const hasIsoInput = 'dateValue' in (rawItem || {})
   const { dateValue, timeValue } = hasIsoInput
@@ -127,6 +137,10 @@ export function toEditableReviewItem(rawItem, defaultMinutes = DEFAULT_ESTIMATE_
     included: rawItem?.included !== false,
     title,
     titleEdited: Boolean(rawItem?.titleEdited),
+    category,
+    initialCategory,
+    categoryIsEstimate,
+    categoryEdited: Boolean(rawItem?.categoryEdited),
     course,
     courseIsFact:
       typeof rawItem?.courseIsFact === 'boolean' ? rawItem.courseIsFact : Boolean(course),
