@@ -389,10 +389,23 @@ export function isCarriedOver(task, now = new Date()) {
   return !Number.isNaN(due.getTime()) && due < startOfDay(now)
 }
 
+function todaySortTimestamp(task) {
+  if (task.scheduledStart) {
+    const sched = new Date(task.scheduledStart)
+    if (!Number.isNaN(sched.getTime())) return sched.getTime()
+  }
+  if (task.hasTime && task.dueAt) {
+    const due = new Date(task.dueAt)
+    if (!Number.isNaN(due.getTime())) return due.getTime()
+  }
+  return null
+}
+
 function compareDueToday(a, b) {
-  if (a.hasTime && b.hasTime) return new Date(a.dueAt) - new Date(b.dueAt)
-  if (a.hasTime) return -1
-  if (b.hasTime) return 1
+  const aTs = todaySortTimestamp(a)
+  const bTs = todaySortTimestamp(b)
+  if (aTs !== null && bTs !== null && aTs !== bTs) return aTs - bTs
+  if ((aTs !== null) !== (bTs !== null)) return aTs !== null ? -1 : 1
   if (a.certainty !== b.certainty) return a.certainty === 'maybe' ? 1 : -1
   return String(a.createdAt).localeCompare(String(b.createdAt))
 }
@@ -413,8 +426,13 @@ export function buildTodayPlan(tasks, now = new Date()) {
       continue
     }
     if (task.status === 'dropped') continue
+    const sched = task.scheduledStart ? new Date(task.scheduledStart) : null
+    const isScheduledToday =
+      sched && !Number.isNaN(sched.getTime()) && sched >= todayStart && sched < tomorrowStart
+
     const due = task.dueAt ? new Date(task.dueAt) : null
-    if (!due || Number.isNaN(due.getTime())) anytime.push(task)
+    if (isScheduledToday) dueToday.push(task)
+    else if (!due || Number.isNaN(due.getTime())) anytime.push(task)
     else if (due < todayStart) carried.push(task)
     else if (due < tomorrowStart) dueToday.push(task)
     else upcomingCount += 1

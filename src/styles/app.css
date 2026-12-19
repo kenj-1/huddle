@@ -3299,3 +3299,174 @@ textarea.text-input {
   color: var(--color-text-muted);
   line-height: 1.35;
 }
+
+/* =========================================================================
+   Phase 3, Step 4 — Conflict-Free Auto-Scheduler & Workload Evaluator
+   ========================================================================= */
+
+.auto-schedule-trigger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.auto-overload-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1.5px solid var(--badge-maybe-fg);
+  border-radius: var(--radius-pill);
+  background: var(--badge-maybe-bg);
+  color: var(--badge-maybe-fg);
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.auto-eval-card {
+  display: grid;
+  gap: var(--space-3);
+  border-width: 1.5px;
+  border-color: var(--color-border-strong);
+}
+
+.auto-eval-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.auto-eval-totals {
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.auto-day-meters {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-day-meter-row {
+  display: grid;
+  gap: 4px;
+}
+
+.auto-day-meter-labels {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: 0.82rem;
+}
+
+.auto-day-name {
+  font-weight: 650;
+  color: var(--color-text);
+}
+
+.auto-day-nums {
+  font-weight: 650;
+  color: var(--color-text-muted);
+}
+
+.auto-overload-banner {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-overload-copy {
+  line-height: 1.45;
+}
+
+.auto-relief-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: 2px;
+}
+
+.auto-day-groups {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.auto-day-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-day-group-title {
+  font-size: var(--font-size-sm);
+  font-weight: 750;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.auto-block-card {
+  gap: var(--space-2);
+}
+
+.auto-block-body {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-slot-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.auto-slot-time {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
+.auto-time-editor {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.auto-time-editor-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.auto-unscheduled-card {
+  display: grid;
+  gap: var(--space-2);
+  background: var(--color-bg);
+}
+
+.auto-unscheduled-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.auto-unscheduled-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
