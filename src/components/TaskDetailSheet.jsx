@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { combineDateAndTime, toDateInputValue, toTimeInputValue } from '../utils/dates'
 import { describeShare, normalizeShare } from '../utils/spaceModel'
 import { DEFAULT_COURSE, getSubtaskProgress } from '../utils/taskModel'
+import { getTaskSuggestions } from '../utils/taskSuggestions'
 
 const DURATION_OPTIONS = [15, 25, 45, 60, 90]
 
@@ -18,6 +19,8 @@ export default function TaskDetailSheet({
   task,
   subtasks,
   spaces = [],
+  existingTasks = [],
+  existingClasses = [],
   onClose,
   onSaveTask,
   onUpdateShare,
@@ -43,6 +46,7 @@ export default function TaskDetailSheet({
   const [notes, setNotes] = useState(task.notes || '')
   const [stepDraft, setStepDraft] = useState('')
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
 
   const titleId = useId()
   const stepInputRef = useRef(null)
@@ -53,6 +57,46 @@ export default function TaskDetailSheet({
 
   const progress = getSubtaskProgress(subtasks)
   const shareDescription = describeShare(share, spaces)
+
+  const suggestions = useMemo(
+    () =>
+      getTaskSuggestions({
+        rawTitle: title,
+        existingTasks: existingTasks.filter((item) => item?.id !== task.id),
+        existingClasses,
+        courseOrSubject: course,
+      }),
+    [title, existingTasks, existingClasses, course, task.id],
+  )
+
+  const visibleTitleSuggestions = dismissedSuggestions.titles
+    ? []
+    : suggestions.titleSuggestions
+  const noteAlreadyContainsSuggestion =
+    Boolean(suggestions.descriptionSuggestion) &&
+    notes.toLowerCase().includes(suggestions.descriptionSuggestion.toLowerCase())
+  const showDescriptionChip =
+    Boolean(suggestions.descriptionSuggestion) &&
+    !dismissedSuggestions.description &&
+    !noteAlreadyContainsSuggestion
+  const showCourseChip =
+    Boolean(suggestions.courseSuggestion) &&
+    !dismissedSuggestions.course &&
+    course.trim().length === 0
+  const hasAnySuggestion =
+    visibleTitleSuggestions.length > 0 || showDescriptionChip || showCourseChip
+
+  const handleApplyDescription = () => {
+    const suggestion = suggestions.descriptionSuggestion
+    if (!suggestion) return
+    setNotes((current) => {
+      const trimmed = current.trim()
+      if (!trimmed) return suggestion
+      if (trimmed.toLowerCase().includes(suggestion.toLowerCase())) return current
+      return `${trimmed}\n${suggestion}`.slice(0, 500)
+    })
+    setDismissedSuggestions((prev) => ({ ...prev, description: true }))
+  }
 
   const handleAddStep = (event) => {
     event.preventDefault()
@@ -236,10 +280,78 @@ export default function TaskDetailSheet({
               className="text-input"
               type="text"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => {
+                setTitle(event.target.value)
+                setDismissedSuggestions({})
+              }}
               maxLength={200}
               required
             />
+
+            {hasAnySuggestion && (
+              <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
+                <div className="smart-suggest-head">
+                  <span className="smart-suggest-label">
+                    <span aria-hidden="true">✨</span> Based on your pattern
+                  </span>
+                  <button
+                    type="button"
+                    className="smart-suggest-dismiss"
+                    onClick={() =>
+                      setDismissedSuggestions({ titles: true, description: true, course: true })
+                    }
+                    aria-label="Dismiss suggestions"
+                  >
+                    <span aria-hidden="true">✕</span>
+                  </button>
+                </div>
+
+                <div className="smart-suggest-row">
+                  {visibleTitleSuggestions.map((candidate) => (
+                    <button
+                      key={candidate}
+                      type="button"
+                      className="suggest-chip"
+                      onClick={() => {
+                        setTitle(candidate)
+                        setDismissedSuggestions((prev) => ({ ...prev, titles: true }))
+                      }}
+                    >
+                      <span aria-hidden="true">✨</span> {candidate}
+                    </button>
+                  ))}
+
+                  {showDescriptionChip && (
+                    <button
+                      type="button"
+                      className="suggest-chip suggest-chip-accent"
+                      onClick={handleApplyDescription}
+                    >
+                      <span aria-hidden="true">📝</span> Apply description
+                    </button>
+                  )}
+
+                  {showCourseChip && (
+                    <button
+                      type="button"
+                      className="suggest-chip suggest-chip-accent"
+                      onClick={() => {
+                        setCourse(suggestions.courseSuggestion)
+                        setDismissedSuggestions((prev) => ({ ...prev, course: true }))
+                      }}
+                    >
+                      <span aria-hidden="true">#</span> Set course: {suggestions.courseSuggestion}
+                    </button>
+                  )}
+                </div>
+
+                {showDescriptionChip && (
+                  <p className="smart-suggest-desc-preview">
+                    Adds to Notes: “{suggestions.descriptionSuggestion}”
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <div>

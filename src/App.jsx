@@ -1593,6 +1593,8 @@ export default function App() {
         <QuickAddSheet
           defaultMinutes={profile.preferredSessionMinutes}
           spaces={spaces}
+          existingTasks={tasks}
+          existingClasses={commitments}
           prefill={quickAddModal.prefill}
           readyAiDraftCount={aiQueue.readyDrafts.length}
           onClose={closeQuickAdd}

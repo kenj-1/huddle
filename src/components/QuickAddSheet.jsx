@@ -6,6 +6,7 @@ import { parseQuickAddText } from '../utils/parseQuickAdd'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
 import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
+import { getTaskSuggestions } from '../utils/taskSuggestions'
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90, 120]
 
@@ -76,6 +77,8 @@ function hasDraftContent(draft) {
 export default function QuickAddSheet({
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
   spaces = [],
+  existingTasks = [],
+  existingClasses = [],
   prefill = null,
   readyAiDraftCount = 0,
   onClose,
@@ -99,6 +102,7 @@ export default function QuickAddSheet({
       : null,
   )
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
 
   const inputRef = useRef(null)
   const titleId = useId()
@@ -130,6 +134,24 @@ export default function QuickAddSheet({
     () => parseQuickAddText(draft.text, { ignoredText: draft.ignoredDates }),
     [draft.text, draft.ignoredDates],
   )
+  const suggestions = useMemo(
+    () =>
+      getTaskSuggestions({
+        rawTitle: parsed.cleanTitle || draft.text,
+        existingTasks,
+        existingClasses,
+        courseOrSubject: draft.course,
+      }),
+    [parsed.cleanTitle, draft.text, existingTasks, existingClasses, draft.course],
+  )
+  const visibleTitleSuggestions = dismissedSuggestions.titles
+    ? []
+    : suggestions.titleSuggestions
+  const showCourseChip =
+    Boolean(suggestions.courseSuggestion) &&
+    !dismissedSuggestions.course &&
+    draft.course.trim().length === 0
+  const hasAnySuggestion = visibleTitleSuggestions.length > 0 || showCourseChip
   const canSave = parsed.cleanTitle.length > 0
   const detectedMinutes = parsed.estimatedMinutes
   const effectiveEstimatedMinutes =
@@ -151,11 +173,22 @@ export default function QuickAddSheet({
 
   const handleTextChange = (event) => {
     const text = event.target.value
+    setDismissedSuggestions({})
     update(
       text.trim()
         ? { text }
         : { text, ignoredDates: [], manualDuration: false, estimatedMinutes: defaultMinutes },
     )
+  }
+
+  const handleApplyTitleSuggestion = (candidate) => {
+    const nextText =
+      parsed.matchedText && parsed.parsedDate
+        ? `${candidate} ${parsed.matchedText}`
+        : candidate
+    update({ text: nextText })
+    setDismissedSuggestions((prev) => ({ ...prev, titles: true }))
+    inputRef.current?.focus()
   }
 
   const dismissDate = () => {
@@ -310,6 +343,48 @@ export default function QuickAddSheet({
             </p>
           )}
 
+          {hasAnySuggestion && (
+            <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
+              <div className="smart-suggest-head">
+                <span className="smart-suggest-label">
+                  <span aria-hidden="true">✨</span> Based on your pattern
+                </span>
+                <button
+                  type="button"
+                  className="smart-suggest-dismiss"
+                  onClick={() => setDismissedSuggestions({ titles: true, course: true })}
+                  aria-label="Dismiss suggestions"
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </div>
+              <div className="smart-suggest-row">
+                {visibleTitleSuggestions.map((candidate) => (
+                  <button
+                    key={candidate}
+                    type="button"
+                    className="suggest-chip"
+                    onClick={() => handleApplyTitleSuggestion(candidate)}
+                  >
+                    <span aria-hidden="true">✨</span> {candidate}
+                  </button>
+                ))}
+                {showCourseChip && (
+                  <button
+                    type="button"
+                    className="suggest-chip suggest-chip-accent"
+                    onClick={() => {
+                      update({ course: suggestions.courseSuggestion })
+                      setDismissedSuggestions((prev) => ({ ...prev, course: true }))
+                    }}
+                  >
+                    <span aria-hidden="true">#</span> Set course: {suggestions.courseSuggestion}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <p id={hintId} className="qa-hint">
             {restored ? '↺ Picked up your saved draft. ' : ''}
             {prefillSlot && !typedDueLabel
@@ -329,10 +404,10 @@ export default function QuickAddSheet({
                 </span>
                 <span className="smart-paste-entry-copy">
                   <span className="smart-paste-entry-title">
-                    Paste message / announcement
+                    Paste message or scan screenshot
                   </span>
                   <span className="smart-paste-entry-sub">
-                    Extract tasks & dates from Messenger or class posts
+                    Extract tasks & dates from Messenger, LMS posts, or photos
                   </span>
                 </span>
                 <span className="smart-paste-entry-arrow" aria-hidden="true">
