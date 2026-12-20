@@ -1001,15 +1001,18 @@ export default function App() {
     [showUndo],
   )
 
-  const handleApproveAiReviewSave = (draft, approvedPayloads) => {
-    if (!Array.isArray(approvedPayloads) || approvedPayloads.length === 0) return
+  const handleApproveAiReviewSave = (draft, approvedPayloads = [], approvedCommitments = []) => {
+    const safeTasks = Array.isArray(approvedPayloads) ? approvedPayloads : []
+    const safeCommitments = Array.isArray(approvedCommitments) ? approvedCommitments : []
+    if (safeTasks.length === 0 && safeCommitments.length === 0) return
 
     const removedSnapshot = draft?.id ? removeAiDraft(draft.id) : null
     const createdTasks = []
     const createdSubtasks = []
+    const createdCommitments = []
     const stepsByTaskId = new Map()
 
-    for (const payload of approvedPayloads) {
+    for (const payload of safeTasks) {
       const share = normalizeShare({
         visibility: payload.visibility ?? 'private',
         sharedSpaceId: payload.sharedSpaceId ?? null,
@@ -1036,9 +1039,29 @@ export default function App() {
       }
     }
 
-    setTasks((current) => [...createdTasks, ...current])
+    for (const item of safeCommitments) {
+      const commitment = createLocalCommitment({
+        title: item.title,
+        courseCode: item.courseCode || null,
+        category: item.category || 'class',
+        dayOfWeek: item.dayOfWeek,
+        startTime: item.startTime,
+        endTime: item.endTime,
+        location: item.location || null,
+        isActive: true,
+        visibility: 'busy_only',
+      })
+      createdCommitments.push(commitment)
+    }
+
+    if (createdTasks.length > 0) {
+      setTasks((current) => [...createdTasks, ...current])
+    }
     if (createdSubtasks.length > 0) {
       setSubtasks((current) => [...current, ...createdSubtasks])
+    }
+    if (createdCommitments.length > 0) {
+      setCommitments((current) => [...createdCommitments, ...current])
     }
 
     const syncTaskThenSubtasks = async (currentUser, task, steps) => {
@@ -1087,18 +1110,42 @@ export default function App() {
       syncTaskThenSubtasks(user, task, steps)
     }
 
+    for (const commitment of createdCommitments) {
+      pushPersonalOrQueue(
+        user,
+        { entity: 'commitment', action: 'upsert', recordId: commitment.id, payload: commitment },
+        (uid) => upsertRemoteCommitment(uid, commitment),
+      )
+    }
+
     const createdTaskIds = new Set(createdTasks.map((t) => t.id))
     const createdSubtaskIds = new Set(createdSubtasks.map((s) => s.id))
-    const count = createdTasks.length
+    const createdCommitmentIds = new Set(createdCommitments.map((c) => c.id))
+    const summaryParts = []
+    if (createdCommitments.length > 0) {
+      summaryParts.push(
+        `${createdCommitments.length} weekly ${createdCommitments.length === 1 ? 'item' : 'items'}`,
+      )
+    }
+    if (createdTasks.length > 0) {
+      summaryParts.push(
+        `${createdTasks.length} ${createdTasks.length === 1 ? 'task' : 'tasks'}`,
+      )
+    }
     const toastMessage =
-      count === 1
-        ? `Added “${shortTitle(createdTasks[0].title, 28)}” from pasted message.`
-        : `Added ${count} tasks from pasted message.`
+      createdCommitments.length === 0 && createdTasks.length === 1
+        ? `Added “${shortTitle(createdTasks[0].title, 28)}” from scan/paste.`
+        : `Added ${summaryParts.join(' & ')} to your planner.`
 
     showUndo(toastMessage, () => {
-      setTasks((current) => current.filter((t) => !createdTaskIds.has(t.id)))
+      if (createdTaskIds.size > 0) {
+        setTasks((current) => current.filter((t) => !createdTaskIds.has(t.id)))
+      }
       if (createdSubtaskIds.size > 0) {
         setSubtasks((current) => current.filter((s) => !createdSubtaskIds.has(s.id)))
+      }
+      if (createdCommitmentIds.size > 0) {
+        setCommitments((current) => current.filter((c) => !createdCommitmentIds.has(c.id)))
       }
       for (const step of createdSubtasks) {
         pushPersonalOrQueue(
@@ -1112,6 +1159,13 @@ export default function App() {
           user,
           { entity: 'task', action: 'delete', recordId: task.id },
           () => deleteRemoteTask(task.id),
+        )
+      }
+      for (const commitment of createdCommitments) {
+        pushPersonalOrQueue(
+          user,
+          { entity: 'commitment', action: 'delete', recordId: commitment.id },
+          () => deleteRemoteCommitment(commitment.id),
         )
       }
       if (removedSnapshot) {
@@ -1720,6 +1774,7 @@ export default function App() {
         <AiReviewPreviewSheet
           draft={activeReviewDraft}
           spaces={spaces}
+          existingCommitments={commitments}
           defaultMinutes={profile.preferredSessionMinutes}
           onUpdateDraft={updateAiDraft}
           onApproveSave={handleApproveAiReviewSave}

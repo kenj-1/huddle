@@ -163,6 +163,66 @@ export function toEditableReviewItem(rawItem, defaultMinutes = DEFAULT_ESTIMATE_
   }
 }
 
+export function toEditableRecurringClass(rawItem) {
+  const courseCode =
+    typeof rawItem?.courseCode === 'string'
+      ? rawItem.courseCode.trim()
+      : typeof rawItem?.course_code === 'string'
+        ? rawItem.course_code.trim()
+        : ''
+  const title =
+    (typeof rawItem?.title === 'string' ? rawItem.title.trim() : '') || courseCode
+  if (!title) return null
+
+  const validCats = new Set(['class', 'shift', 'org', 'other'])
+  const rawCat = typeof rawItem?.category === 'string' ? rawItem.category.trim().toLowerCase() : ''
+  const category = validCats.has(rawCat) ? rawCat : 'class'
+
+  const rawDay = Number(rawItem?.dayOfWeek ?? rawItem?.day_of_week)
+  const dayOfWeek = Number.isInteger(rawDay) && rawDay >= 0 && rawDay <= 6 ? rawDay : 1
+
+  const startTime =
+    typeof rawItem?.startTime === 'string'
+      ? rawItem.startTime.trim()
+      : typeof rawItem?.start_time === 'string'
+        ? rawItem.start_time.trim()
+        : '09:00'
+  const endTime =
+    typeof rawItem?.endTime === 'string'
+      ? rawItem.endTime.trim()
+      : typeof rawItem?.end_time === 'string'
+        ? rawItem.end_time.trim()
+        : '10:30'
+
+  const location = typeof rawItem?.location === 'string' ? rawItem.location.trim() : ''
+  const deliveryMode =
+    typeof rawItem?.deliveryMode === 'string'
+      ? rawItem.deliveryMode.trim()
+      : typeof rawItem?.delivery_mode === 'string'
+        ? rawItem.delivery_mode.trim()
+        : ''
+
+  const timeIsEstimate =
+    typeof rawItem?.timeIsEstimate === 'boolean'
+      ? rawItem.timeIsEstimate
+      : rawItem?.time_is_estimate !== false
+
+  return {
+    id: typeof rawItem?.id === 'string' && rawItem.id ? rawItem.id : newId(),
+    included: rawItem?.included !== false,
+    courseCode,
+    title,
+    category,
+    dayOfWeek,
+    startTime,
+    endTime,
+    location,
+    deliveryMode,
+    timeIsEstimate,
+    edited: Boolean(rawItem?.edited),
+  }
+}
+
 function normalizeStoredDraft(raw) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null
   const validStatuses = new Set(['parsing', 'ready', 'error'])
@@ -172,6 +232,17 @@ function normalizeStoredDraft(raw) {
   const items = Array.isArray(raw.items)
     ? raw.items.map((item) => toEditableReviewItem(item, raw.defaultMinutes)).filter(Boolean)
     : []
+  const recurringClasses = Array.isArray(raw.recurringClasses)
+    ? raw.recurringClasses.map(toEditableRecurringClass).filter(Boolean)
+    : Array.isArray(raw.recurring_classes)
+      ? raw.recurring_classes.map(toEditableRecurringClass).filter(Boolean)
+      : []
+  const sourceType =
+    typeof raw.sourceType === 'string' && raw.sourceType.trim()
+      ? raw.sourceType.trim()
+      : typeof raw.source_type === 'string' && raw.source_type.trim()
+        ? raw.source_type.trim()
+        : 'text'
   const warnings = Array.isArray(raw.warnings)
     ? raw.warnings.filter((w) => typeof w === 'string' && w.trim()).map((w) => w.trim())
     : []
@@ -210,9 +281,11 @@ function normalizeStoredDraft(raw) {
       : typeof raw.errorCode === 'string'
         ? raw.errorCode
         : null,
+    sourceType,
     warnings,
     share,
     items,
+    recurringClasses,
   }
 }
 
@@ -328,19 +401,25 @@ function runBackgroundParse(draftId, text, image, defaultMinutes) {
       ephemeralImages.delete(draftId)
       const nowIso = new Date().toISOString()
       const reviewItems = result.items.map((item) => toEditableReviewItem(item, defaultMinutes))
+      const reviewClasses = (result.recurring_classes || [])
+        .map(toEditableRecurringClass)
+        .filter(Boolean)
+      const totalExtracted = reviewItems.length + reviewClasses.length
       const next = draftsState.map((draft) =>
         draft.id === draftId
           ? {
               ...draft,
               status: 'ready',
-              // Retain sourceText only when 0 items were found so user can edit & retry;
-              // drop raw chat text immediately once actionable items are ready for review.
-              sourceText: reviewItems.length === 0 ? draft.sourceText : '',
+              sourceType: result.source_type || (draft.hasImage ? 'mixed' : 'text'),
+              // Retain sourceText only when 0 items/classes were found so user can edit & retry;
+              // drop raw chat text immediately once actionable entries are ready for review.
+              sourceText: totalExtracted === 0 ? draft.sourceText : '',
               updatedAt: nowIso,
               error: null,
               errorCode: null,
               warnings: result.warnings,
               items: reviewItems,
+              recurringClasses: reviewClasses,
             }
           : draft,
       )
@@ -400,9 +479,11 @@ export function startAiParse({ text = '', image = null, defaultMinutes = DEFAULT
     updatedAt: nowIso,
     error: null,
     errorCode: null,
+    sourceType: hasImage ? 'mixed' : 'text',
     warnings: [],
     share: { visibility: 'private', sharedSpaceId: null },
     items: [],
+    recurringClasses: [],
   }
 
   removeKey(STORAGE_KEYS.smartPasteDraft)

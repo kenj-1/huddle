@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import CommonTimeSheet from '../components/CommonTimeSheet'
 import CreateSpaceSheet from '../components/CreateSpaceSheet'
+import HubBlockDetailSheet from '../components/HubBlockDetailSheet'
+import HubWeekGrid from '../components/HubWeekGrid'
 import JoinSpaceSheet from '../components/JoinSpaceSheet'
 import MobileCalendarView from '../components/MobileCalendarView'
 import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
@@ -11,7 +13,14 @@ import {
   readRosterCache,
   togglePinTask,
 } from '../services/spaceService'
+import { findCommonFreeWindows } from '../utils/commonTimeFinder'
 import {
+  buildMemberLaneMap,
+  getMemberLane,
+  startOfWeekSunday,
+} from '../utils/hubGridHelpers'
+import {
+  addDays,
   clockToMinutes,
   formatDayLabel,
   formatDue,
@@ -174,6 +183,8 @@ function normalizeBusyClassItem(row, { currentUserId, rosterMap, localCommitment
     startTime,
     endTime,
     ownTitle: isMine && localItem?.title ? localItem.title : null,
+    ownCourseCode: isMine && localItem?.courseCode ? localItem.courseCode : null,
+    ownLocation: isMine && localItem?.location ? localItem.location : null,
     sortMinutes: clockToMinutes(startTime, 9 * 60),
   }
 }
@@ -210,6 +221,9 @@ export default function HubScreen({
     () => readJSON(STORAGE_KEYS.selectedSpaceId, null) || spaces[0]?.id || null,
   )
   const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()))
+  const [viewMode, setViewMode] = useState('week') // 'week' | 'month' | 'agenda'
+  const [showCommonFree, setShowCommonFree] = useState(false)
+  const [selectedBlock, setSelectedBlock] = useState(null)
   const [filterMode, setFilterMode] = useState('all') // 'all' | 'events' | 'busy' | `member:${id}`
   const [hubBySpace, setHubBySpace] = useState({})
   const [pinOverrides, setPinOverrides] = useState({})
@@ -487,6 +501,68 @@ export default function HubScreen({
   const activeMemberFilterId = filterMode.startsWith('member:')
     ? filterMode.slice('member:'.length)
     : null
+
+  const laneMap = useMemo(
+    () => buildMemberLaneMap(effectiveRoster),
+    [effectiveRoster],
+  )
+
+  const visibleRoster = useMemo(
+    () =>
+      activeMemberFilterId
+        ? effectiveRoster.filter((m) => String(m.userId) === activeMemberFilterId)
+        : effectiveRoster,
+    [effectiveRoster, activeMemberFilterId],
+  )
+
+  // Live member availability status at current clock time (multi-cue legend badge).
+  const memberLiveStatus = useMemo(() => {
+    const map = new Map()
+    const todayKey = toDateKey(now)
+    const todayDow = now.getDay()
+    const nowMin = now.getHours() * 60 + now.getMinutes()
+
+    for (const member of effectiveRoster) {
+      const uid = String(member.userId)
+      const inClassNow = mergedBusyClasses.some((cls) => {
+        if (String(cls.ownerId) !== uid || cls.dayOfWeek !== todayDow) return false
+        const s = clockToMinutes(cls.startTime, 0)
+        const e = clockToMinutes(cls.endTime, 0)
+        return nowMin >= s && nowMin < e
+      })
+      if (inClassNow) {
+        map.set(uid, 'In Class')
+        continue
+      }
+      const busyTaskNow = mergedHubTasks.some((t) => {
+        if (String(t.ownerId) !== uid || t.dateKey !== todayKey || t.status === 'done') return false
+        if (t.scheduledStart && t.scheduledEnd) {
+          const s = new Date(t.scheduledStart)
+          const e = new Date(t.scheduledEnd)
+          return now >= s && now < e
+        }
+        return false
+      })
+      map.set(uid, busyTaskNow ? 'Busy' : 'Free')
+    }
+    return map
+  }, [effectiveRoster, mergedBusyClasses, mergedHubTasks, now])
+
+  // Optional Common Free Windows overlay on Week Grid (pure client-side via commonTimeFinder.js).
+  const commonWeekWindows = useMemo(() => {
+    if (!showCommonFree || viewMode !== 'week') return []
+    const weekStart = startOfWeekSunday(selectedDate)
+    const result = findCommonFreeWindows({
+      roster: visibleRoster,
+      hubTasks: mergedHubTasks,
+      busyClasses: mergedBusyClasses,
+      startDate: weekStart,
+      daysCount: 7,
+      minDurationMinutes: 30,
+      now,
+    })
+    return result.windows || []
+  }, [showCommonFree, viewMode, selectedDate, visibleRoster, mergedHubTasks, mergedBusyClasses, now])
 
   const matchesActiveFilter = useCallback(
     (item) => {
@@ -834,42 +910,52 @@ export default function HubScreen({
         </button>
       </div>
 
-      {/* Member Strip & Auto-Busy Indicator */}
-      <section className="section" aria-label="Space members">
-        <div className="space-strip">
+      {/* Member Color Legend & Filter Strip (Multi-Cue, WCAG 4.5:1) */}
+      <section className="section" aria-label="Space members legend and filter">
+        <div className="space-strip hub-legend-strip">
+          <button
+            type="button"
+            className={`hub-legend-pill${!activeMemberFilterId ? ' is-selected' : ''}`}
+            aria-pressed={!activeMemberFilterId}
+            onClick={() => setFilterMode('all')}
+          >
+            <span className="hub-lane-dot hub-lane-dot-all" aria-hidden="true" />
+            <span>All Members</span>
+          </button>
+
           {effectiveRoster.map((member) => {
             const memberFilterKey = `member:${member.userId}`
             const selected = filterMode === memberFilterKey
-            const roleInfo = ROLE_META[member.role] ?? ROLE_META.member
+            const lane = getMemberLane(laneMap, member.userId)
+            const liveText = memberLiveStatus.get(String(member.userId)) || 'Free'
             const isAdminMember = member.role === 'creator' || member.role === 'admin'
+            const roleInfo = ROLE_META[member.role] ?? ROLE_META.member
             return (
               <button
                 key={member.userId}
                 type="button"
-                className={`hub-member-chip${selected ? ' is-selected' : ''}`}
+                className={`hub-legend-pill${selected ? ' is-selected' : ''}`}
+                style={{
+                  '--pill-bg': `var(${lane.bgVar})`,
+                  '--pill-fg': `var(${lane.fgVar})`,
+                  '--pill-dot': `var(${lane.dotVar})`,
+                }}
                 aria-pressed={selected}
                 onClick={() =>
                   setFilterMode((cur) => (cur === memberFilterKey ? 'all' : memberFilterKey))
                 }
               >
-                <span className="hub-member-emoji" aria-hidden="true">
-                  {member.emoji}
+                <span className="hub-lane-dot" aria-hidden="true" />
+                <span className="hub-legend-avatar" aria-hidden="true">
+                  {member.emoji || String(member.displayName || 'M').slice(0, 1).toUpperCase()}
                 </span>
-                <span className="hub-member-copy">
-                  <span className="hub-member-name">
+                <span className="hub-legend-copy">
+                  <span className="hub-legend-name">
                     {member.displayName}
                     {member.isMe ? ' (You)' : ''}
                   </span>
-                  <span className="hub-member-cues">
-                    <span>
-                      <span aria-hidden="true">{isAdminMember ? '🛡️' : roleInfo.icon}</span>{' '}
-                      {isAdminMember ? 'Admin' : 'Member'}
-                    </span>
-                    {member.autoBusyClasses && (
-                      <span>
-                        · <span aria-hidden="true">🕒</span> Auto-Busy On
-                      </span>
-                    )}
+                  <span className="hub-legend-meta">
+                    {liveText} · {isAdminMember ? 'Admin' : roleInfo.label || 'Member'}
                   </span>
                 </span>
               </button>
@@ -881,9 +967,9 @@ export default function HubScreen({
         {showAutoBusyNudge && (
           <div className="card hub-autobusy-prompt">
             <div>
-              <p className="switch-title">🎓 Share your class hours as Busy?</p>
+              <p className="switch-title">Share your class hours as Busy?</p>
               <p className="switch-desc">
-                You have active weekly classes. Turn on Auto-Busy Class Sync for {activeSpace.name} so teammates see anonymous “Busy” blocks — never class names or rooms.
+                Turn on Auto-Busy Class Sync for {activeSpace.name} so teammates see anonymous “Busy” blocks — never class names or rooms.
               </p>
             </div>
             <button
@@ -891,7 +977,7 @@ export default function HubScreen({
               className="btn btn-secondary btn-sm"
               onClick={() => spaceActions.toggleAutoBusy(activeSpace.id, true)}
             >
-              <span aria-hidden="true">🕒</span> Turn on Auto-Busy
+              Turn on Auto-Busy
             </button>
           </div>
         )}
@@ -944,7 +1030,38 @@ export default function HubScreen({
         </section>
       )}
 
-      {/* Centralized [ Week | Month ] Calendar */}
+      {/* View Switcher: [ Week Grid | Month | Agenda ] */}
+      <div className="segmented segmented-3" role="tablist" aria-label="Hub planner view">
+        <button
+          type="button"
+          role="tab"
+          className="segmented-btn"
+          aria-selected={viewMode === 'week'}
+          onClick={() => setViewMode('week')}
+        >
+          Week Grid
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="segmented-btn"
+          aria-selected={viewMode === 'month'}
+          onClick={() => setViewMode('month')}
+        >
+          Month
+        </button>
+        <button
+          type="button"
+          role="tab"
+          className="segmented-btn"
+          aria-selected={viewMode === 'agenda'}
+          onClick={() => setViewMode('agenda')}
+        >
+          Agenda
+        </button>
+      </div>
+
+      {/* Centralized Side-by-Side Week Grid / Month / Agenda */}
       {activeHubEntry.status === 'loading' &&
       mergedHubTasks.length === 0 &&
       mergedBusyClasses.length === 0 ? (
@@ -954,12 +1071,62 @@ export default function HubScreen({
         </div>
       ) : (
         <>
-          <MobileCalendarView
-            selectedDate={selectedDate}
-            onSelectDate={setSelectedDate}
-            getDaySummary={getCalendarDaySummary}
-            accentColor={accentHex}
-          />
+          {viewMode === 'week' && (
+            <>
+              <div className="hub-common-toggle-row">
+                <button
+                  type="button"
+                  className={`hub-common-toggle-btn${showCommonFree ? ' is-active' : ''}`}
+                  aria-pressed={showCommonFree}
+                  onClick={() => setShowCommonFree((prev) => !prev)}
+                >
+                  <span className="hub-free-swatch" aria-hidden="true" />
+                  <span>
+                    {showCommonFree
+                      ? 'Showing Common Free Windows'
+                      : 'Show Common Free Windows'}
+                  </span>
+                </button>
+              </div>
+
+              <HubWeekGrid
+                anchorDate={selectedDate}
+                visibleRoster={visibleRoster}
+                laneMap={laneMap}
+                hubTasks={mergedHubTasks}
+                busyClasses={mergedBusyClasses}
+                selectedDate={selectedDate}
+                showCommonFree={showCommonFree}
+                commonWindows={commonWeekWindows}
+                onSelectDate={setSelectedDate}
+                onPrevWeek={() => setSelectedDate((d) => addDays(d, -7))}
+                onNextWeek={() => setSelectedDate((d) => addDays(d, 7))}
+                onJumpToday={() => setSelectedDate(startOfDay(now))}
+                onSelectBlock={(block) => setSelectedBlock(block)}
+                onScheduleWindow={(win) => {
+                  onOpenQuickAdd?.({
+                    dueAt: win.suggestedStartIso,
+                    hasTime: true,
+                    scheduledStart: win.suggestedStartIso,
+                    scheduledEnd: win.suggestedEndIso,
+                    estimatedMinutes: 60,
+                    sharedSpaceId: activeSpace.id,
+                    visibility: activeSpace.defaultVisibility || 'details',
+                    slotLabel: `${win.dayLabel} · ${win.suggestedRangeLabel}`,
+                  })
+                }}
+              />
+            </>
+          )}
+
+          {viewMode === 'month' && (
+            <MobileCalendarView
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              getDaySummary={getCalendarDaySummary}
+              accentColor={accentHex}
+            />
+          )}
 
           {/* Filter Pill Bar */}
           <div className="space-strip" role="toolbar" aria-label="Filter Hub agenda">
@@ -1077,6 +1244,18 @@ export default function HubScreen({
             )}
           </section>
         </>
+      )}
+
+      {selectedBlock && (
+        <HubBlockDetailSheet
+          block={selectedBlock}
+          isAdmin={activeSpace.isAdmin}
+          onTogglePin={handleTogglePin}
+          onOpenOwnShare={(taskId) => {
+            if (localTaskMap.has(taskId)) setShareTargetId(taskId)
+          }}
+          onClose={() => setSelectedBlock(null)}
+        />
       )}
 
       {shareTargetId && localTaskMap.get(shareTargetId) && (

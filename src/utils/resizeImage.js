@@ -4,14 +4,15 @@
  * SECURITY.md & budget guardrails:
  * - Zero cloud storage uploads: resizing runs strictly in-browser via an off-screen <canvas>.
  * - Rejects unsupported formats and files > 10 MB with calm, plain-language errors.
- * - Caps the longest edge at 1280px and encodes JPEG (~0.78 quality) to stay fast on campus Wi-Fi
- *   and comfortably under serverless request body limits.
+ * - Caps the longest edge at 1800px and encodes PNG (for small crisp PNG screenshots) or JPEG
+ *   (~0.88 quality) so thin timetable grid lines and dotted :30 midlines stay razor-sharp.
  */
 
 export const SUPPORTED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 export const MAX_SOURCE_IMAGE_BYTES = 10 * 1024 * 1024 // 10 MB
-export const DEFAULT_MAX_IMAGE_SIDE = 1280
-export const DEFAULT_JPEG_QUALITY = 0.78
+export const DEFAULT_MAX_IMAGE_SIDE = 1800
+export const DEFAULT_JPEG_QUALITY = 0.88
+const LOSSLESS_PNG_MAX_SOURCE_BYTES = 1.2 * 1024 * 1024
 
 const EXTENSION_TO_MIME = {
   jpg: 'image/jpeg',
@@ -107,9 +108,14 @@ export async function resizeImage(
     ctx.fillRect(0, 0, targetWidth, targetHeight)
     ctx.drawImage(img, 0, 0, targetWidth, targetHeight)
 
-    const outputMime = 'image/jpeg'
+    // Keep small, already-crisp PNG screenshots lossless so dotted :30 midlines never blur;
+    // otherwise encode high-quality JPEG (~0.88) to stay comfortably under serverless limits.
+    const keepPng = mimeType === 'image/png' && scale === 1 && file.size <= LOSSLESS_PNG_MAX_SOURCE_BYTES
+    const outputMime = keepPng ? 'image/png' : 'image/jpeg'
     const safeQuality = Number.isFinite(quality) ? Math.min(0.95, Math.max(0.4, quality)) : DEFAULT_JPEG_QUALITY
-    const dataUrl = canvas.toDataURL(outputMime, safeQuality)
+    const dataUrl = keepPng
+      ? canvas.toDataURL(outputMime)
+      : canvas.toDataURL(outputMime, safeQuality)
     const prefix = `data:${outputMime};base64,`
     if (!dataUrl.startsWith(prefix)) {
       throw new Error('Huddle couldn’t compress that image. Try choosing a smaller screenshot.')

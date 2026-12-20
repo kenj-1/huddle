@@ -160,16 +160,82 @@ function normalizeClientItem(item) {
   })
 }
 
+const ALLOWED_COMMITMENT_CATEGORIES = new Set(['class', 'shift', 'org', 'other'])
+const ALLOWED_DELIVERY_MODES = new Set(['in_person', 'online', 'hybrid', ''])
+const ALLOWED_SOURCE_TYPES = new Set([
+  'table',
+  'grid_calendar',
+  'poster_flyer',
+  'chat_screenshot',
+  'handwritten_note',
+  'mixed',
+  'text',
+])
+
+function normalizeHHMM(value) {
+  if (typeof value !== 'string') return ''
+  const match = value.trim().match(/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/)
+  if (!match) return ''
+  return `${String(Number(match[1])).padStart(2, '0')}:${match[2]}`
+}
+
+function normalizeClientRecurringClass(entry) {
+  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null
+  const courseCode = typeof entry.course_code === 'string' ? entry.course_code.trim() : ''
+  const title =
+    (typeof entry.title === 'string' ? entry.title.trim() : '') || courseCode
+  if (!title) return null
+
+  const rawCat = typeof entry.category === 'string' ? entry.category.trim().toLowerCase() : ''
+  const category = ALLOWED_COMMITMENT_CATEGORIES.has(rawCat) ? rawCat : 'class'
+
+  const rawDay = Number(entry.day_of_week)
+  const dayOfWeek = Number.isInteger(rawDay) && rawDay >= 0 && rawDay <= 6 ? rawDay : 1
+
+  const startTime = normalizeHHMM(entry.start_time)
+  const endTime = normalizeHHMM(entry.end_time)
+  if (!startTime || !endTime) return null
+
+  const location = typeof entry.location === 'string' ? entry.location.trim() : ''
+  const rawDelivery =
+    typeof entry.delivery_mode === 'string' ? entry.delivery_mode.trim().toLowerCase() : ''
+  const deliveryMode = ALLOWED_DELIVERY_MODES.has(rawDelivery) ? rawDelivery : ''
+
+  return {
+    course_code: courseCode,
+    title,
+    category,
+    day_of_week: dayOfWeek,
+    start_time: startTime,
+    end_time: endTime,
+    location,
+    delivery_mode: deliveryMode,
+    time_is_estimate: entry.time_is_estimate !== false,
+  }
+}
+
 function normalizeClientPayload(payload) {
+  const rawSourceType =
+    typeof payload?.source_type === 'string' ? payload.source_type.trim().toLowerCase() : ''
+  const sourceType = ALLOWED_SOURCE_TYPES.has(rawSourceType) ? rawSourceType : 'text'
+
   const items = Array.isArray(payload?.items)
     ? payload.items.map(normalizeClientItem).filter(Boolean)
+    : []
+  const recurringClasses = Array.isArray(payload?.recurring_classes)
+    ? payload.recurring_classes.map(normalizeClientRecurringClass).filter(Boolean)
     : []
   const warnings = Array.isArray(payload?.warnings)
     ? payload.warnings
         .filter((warning) => typeof warning === 'string' && warning.trim().length > 0)
         .map((warning) => warning.trim())
     : []
-  return { items, warnings }
+  return {
+    source_type: sourceType,
+    items,
+    recurring_classes: recurringClasses,
+    warnings,
+  }
 }
 
 /**
