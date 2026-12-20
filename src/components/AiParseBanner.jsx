@@ -45,15 +45,22 @@ export default function AiParseBanner({
   }
 
   if (status === 'ready') {
-    const itemCount = items.length
-    const hasItems = itemCount > 0
+    const itemCount = Array.isArray(items) ? items.length : 0
+    const classCount = Array.isArray(primaryDraft.recurringClasses)
+      ? primaryDraft.recurringClasses.length
+      : 0
+    const totalCount = itemCount + classCount
+    const hasItems = totalCount > 0
     const extraNotes = []
     if (readyCount > 1) extraNotes.push(`+${readyCount - 1} more ready`)
     if (parsingCount > 0) extraNotes.push(`${parsingCount} parsing…`)
+    const summaryParts = []
+    if (itemCount > 0) summaryParts.push(`${itemCount} ${itemCount === 1 ? 'task' : 'tasks'}`)
+    if (classCount > 0) summaryParts.push(`${classCount} weekly`)
     const title = hasItems
-      ? `Ready to review · ${itemCount} extracted ${itemCount === 1 ? 'task' : 'tasks'}`
+      ? `Ready to review · ${summaryParts.join(' · ')}`
       : hasImage
-        ? 'Finished scanning screenshot · 0 tasks found'
+        ? 'Finished scanning screenshot · 0 items found'
         : 'Finished checking message · 0 tasks found'
     const subtitle = hasItems
       ? extraNotes.length > 0

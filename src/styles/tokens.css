@@ -109,6 +109,28 @@
   --cat-personal-bg: #ebe8f3;
   --cat-personal-fg: #4b3f72;
   --cat-personal: var(--cat-personal-fg);
+
+  /* Hub Side-by-Side Member Lane Palette (all pairs >= 7.0:1 WCAG AA) */
+  --lane-0-bg: #e1f0e4;
+  --lane-0-fg: #1a4d2a;
+  --lane-0-dot: #2e6f40;
+  --lane-1-bg: #fdf0d5;
+  --lane-1-fg: #6b4300;
+  --lane-1-dot: #a86a00;
+  --lane-2-bg: #f9e5df;
+  --lane-2-fg: #7c2d19;
+  --lane-2-dot: #b5452a;
+  --lane-3-bg: #e1ecf9;
+  --lane-3-fg: #1c4373;
+  --lane-3-dot: #2b64a8;
+  --lane-4-bg: #ede7f6;
+  --lane-4-fg: #4a3470;
+  --lane-4-dot: #6b4ea3;
+  --lane-5-bg: #dcf0ee;
+  --lane-5-fg: #124e49;
+  --lane-5-dot: #1c7870;
+  --hub-free-gap-bg: rgb(46 111 64 / 0.11);
+  --hub-free-gap-border: rgb(46 111 64 / 0.48);
 }
 
 /* ---------- Theme: Night ---------- */
@@ -166,6 +188,28 @@
   --cat-personal-bg: #2b2640;
   --cat-personal-fg: #d1c8f5;
   --cat-personal: var(--cat-personal-fg);
+
+  /* Hub Side-by-Side Member Lane Palette (all pairs >= 7.5:1 on night theme) */
+  --lane-0-bg: #1c3323;
+  --lane-0-fg: #a9e0b8;
+  --lane-0-dot: #7fc492;
+  --lane-1-bg: #3a2c14;
+  --lane-1-fg: #f5c976;
+  --lane-1-dot: #eab148;
+  --lane-2-bg: #3b2019;
+  --lane-2-fg: #ffb8a3;
+  --lane-2-dot: #f08265;
+  --lane-3-bg: #19293e;
+  --lane-3-fg: #a9cdf5;
+  --lane-3-dot: #6ea8ea;
+  --lane-4-bg: #2c2340;
+  --lane-4-fg: #d2c2f5;
+  --lane-4-dot: #a98ee8;
+  --lane-5-bg: #163331;
+  --lane-5-fg: #99e0d9;
+  --lane-5-dot: #5cc4ba;
+  --hub-free-gap-bg: rgb(127 196 146 / 0.14);
+  --hub-free-gap-border: rgb(127 196 146 / 0.52);
 }
 
 /* ---------- Scale, layout, density, motion ---------- */

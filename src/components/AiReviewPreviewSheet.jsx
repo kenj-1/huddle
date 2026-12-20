@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
+import TimeInput from './TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import {
   getTaskCategoryMeta,
@@ -7,15 +8,109 @@ import {
   normalizeTaskCategory,
   TASK_CATEGORIES,
 } from '../utils/categoryMemory'
-import { combineDateAndTime, formatDue } from '../utils/dates'
+import {
+  clockToMinutes,
+  combineDateAndTime,
+  DAY_NAMES,
+  formatDue,
+  normalizeClockTime,
+  WEEK_ORDER,
+} from '../utils/dates'
 import { describeShare, normalizeShare } from '../utils/spaceModel'
 import {
+  COMMITMENT_CATEGORIES,
   DEFAULT_COURSE,
   DEFAULT_ESTIMATE_MINUTES,
   ENDOWED_STEP_TITLE,
 } from '../utils/taskModel'
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90, 120]
+
+const SOURCE_TYPE_LABELS = {
+  table: 'Table / list',
+  grid_calendar: 'Visual calendar grid',
+  poster_flyer: 'Poster / flyer',
+  chat_screenshot: 'Chat screenshot',
+  handwritten_note: 'Handwritten note',
+  mixed: 'Mixed schedule & tasks',
+  text: 'Pasted text',
+}
+
+function normalizeMatchToken(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+}
+
+function titlesLookSimilar(a, b) {
+  const codeA = normalizeMatchToken(a.courseCode)
+  const codeB = normalizeMatchToken(b.courseCode ?? b.course_code)
+  if (codeA && codeB && (codeA === codeB || codeA.includes(codeB) || codeB.includes(codeA))) {
+    return true
+  }
+  const titleA = normalizeMatchToken(a.title)
+  const titleB = normalizeMatchToken(b.title)
+  if (titleA && titleB && (titleA === titleB || titleA.includes(titleB) || titleB.includes(titleA))) {
+    return true
+  }
+  return false
+}
+
+function hasValidTimeRange(row) {
+  const start = normalizeClockTime(row.startTime, '')
+  const end = normalizeClockTime(row.endTime, '')
+  if (!start || !end) return false
+  return clockToMinutes(end, -1) > clockToMinutes(start, 9999)
+}
+
+function analyzeRecurringConflicts(recurringClasses, existingCommitments = []) {
+  const byId = new Map()
+  const activeExisting = Array.isArray(existingCommitments)
+    ? existingCommitments.filter((c) => c && c.isActive !== false && c.is_active !== false)
+    : []
+
+  const includedRows = recurringClasses.filter((row) => row.included)
+
+  for (const row of includedRows) {
+    const startMin = clockToMinutes(row.startTime, 0)
+    const endMin = clockToMinutes(row.endTime, 0)
+    const rowWarnings = []
+
+    if (!hasValidTimeRange(row)) {
+      rowWarnings.push('End time should be after start time.')
+    } else {
+      const dupMatch = activeExisting.find((ex) => {
+        const exDay = Number(ex.dayOfWeek ?? ex.day_of_week)
+        if (exDay !== Number(row.dayOfWeek)) return false
+        const exStart = normalizeClockTime(ex.startTime ?? ex.start_time, '')
+        return exStart === normalizeClockTime(row.startTime, '') && titlesLookSimilar(row, ex)
+      })
+      if (dupMatch) {
+        rowWarnings.push(`Looks like an existing entry (“${dupMatch.title}”).`)
+      }
+
+      const overlapRow = includedRows.find((other) => {
+        if (other.id === row.id) return false
+        if (Number(other.dayOfWeek) !== Number(row.dayOfWeek)) return false
+        if (!hasValidTimeRange(other)) return false
+        const oStart = clockToMinutes(other.startTime, 0)
+        const oEnd = clockToMinutes(other.endTime, 0)
+        return startMin < oEnd && endMin > oStart
+      })
+      if (overlapRow) {
+        rowWarnings.push(
+          `Overlaps with “${overlapRow.courseCode || overlapRow.title}” on ${DAY_NAMES[Number(row.dayOfWeek)]}.`,
+        )
+      }
+    }
+
+    if (rowWarnings.length > 0) {
+      byId.set(row.id, rowWarnings)
+    }
+  }
+
+  return byId
+}
 
 /**
  * Multi-cue Trustworthy Automation badge (PROMPTS.md §2 & AGENTS.md §3).
@@ -76,6 +171,7 @@ function validateShareAgainstSpaces(rawShare, spaces) {
 export default function AiReviewPreviewSheet({
   draft,
   spaces = [],
+  existingCommitments = [],
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
   onUpdateDraft,
   onApproveSave,
@@ -95,6 +191,10 @@ export default function AiReviewPreviewSheet({
   useOverlayBehavior(requestClose, closeBtnRef, overlayKey)
 
   const items = useMemo(() => (Array.isArray(draft?.items) ? draft.items : []), [draft])
+  const recurringClasses = useMemo(
+    () => (Array.isArray(draft?.recurringClasses) ? draft.recurringClasses : []),
+    [draft],
+  )
   const warnings = useMemo(
     () => (Array.isArray(draft?.warnings) ? draft.warnings : []),
     [draft],
@@ -111,6 +211,26 @@ export default function AiReviewPreviewSheet({
     [includedItems],
   )
   const hasBlankIncludedTitle = includedItems.length > validIncludedItems.length
+
+  const includedClasses = useMemo(
+    () => recurringClasses.filter((row) => row.included),
+    [recurringClasses],
+  )
+  const validIncludedClasses = useMemo(
+    () =>
+      includedClasses.filter(
+        (row) => (row.title.trim() || row.courseCode.trim()).length > 0 && hasValidTimeRange(row),
+      ),
+    [includedClasses],
+  )
+  const hasInvalidIncludedClass = includedClasses.length > validIncludedClasses.length
+  const recurringConflicts = useMemo(
+    () => analyzeRecurringConflicts(recurringClasses, existingCommitments),
+    [recurringClasses, existingCommitments],
+  )
+  const totalValidToSave = validIncludedItems.length + validIncludedClasses.length
+  const totalSelectedCount = includedItems.length + includedClasses.length
+  const totalDetectedCount = items.length + recurringClasses.length
 
   if (!draft) {
     return (
@@ -156,6 +276,28 @@ export default function AiReviewPreviewSheet({
         const patch = typeof patchOrFn === 'function' ? patchOrFn(entry) : patchOrFn
         return { ...entry, ...patch }
       }),
+    }))
+  }
+
+  const updateRecurringClass = (classId, patchOrFn) => {
+    onUpdateDraft?.(draft.id, (current) => ({
+      recurringClasses: (current.recurringClasses || []).map((entry) => {
+        if (entry.id !== classId) return entry
+        const patch = typeof patchOrFn === 'function' ? patchOrFn(entry) : patchOrFn
+        return { ...entry, ...patch }
+      }),
+    }))
+  }
+
+  const handleToggleAllClasses = () => {
+    const allChecked =
+      recurringClasses.length > 0 && recurringClasses.every((row) => row.included)
+    const nextFlag = !allChecked
+    onUpdateDraft?.(draft.id, (current) => ({
+      recurringClasses: (current.recurringClasses || []).map((entry) => ({
+        ...entry,
+        included: nextFlag,
+      })),
     }))
   }
 
@@ -218,7 +360,7 @@ export default function AiReviewPreviewSheet({
 
   const handleSaveApproved = (event) => {
     event.preventDefault()
-    if (validIncludedItems.length === 0 || hasBlankIncludedTitle) return
+    if (totalValidToSave === 0 || hasBlankIncludedTitle || hasInvalidIncludedClass) return
 
     const approvedPayloads = validIncludedItems.map((item) => {
       const cleanTitle = item.title.trim()
@@ -257,7 +399,19 @@ export default function AiReviewPreviewSheet({
       }
     })
 
-    onApproveSave?.(draft, approvedPayloads)
+    const approvedCommitments = validIncludedClasses.map((row) => ({
+      title: row.title.trim() || row.courseCode.trim(),
+      courseCode: row.courseCode.trim() || null,
+      category: COMMITMENT_CATEGORIES.some((c) => c.id === row.category) ? row.category : 'class',
+      dayOfWeek: Math.min(6, Math.max(0, Number(row.dayOfWeek) || 0)),
+      startTime: normalizeClockTime(row.startTime, '09:00'),
+      endTime: normalizeClockTime(row.endTime, '10:30'),
+      location: row.location.trim() || null,
+      isActive: true,
+      visibility: 'busy_only',
+    }))
+
+    onApproveSave?.(draft, approvedPayloads, approvedCommitments)
     requestClose()
   }
 
@@ -288,7 +442,7 @@ export default function AiReviewPreviewSheet({
               Review extracted plan
             </h2>
             <p className="sheet-subtitle">
-              {includedItems.length} of {items.length} selected · Edit anything before saving
+              {totalSelectedCount} of {totalDetectedCount} selected · Edit anything before saving
             </p>
           </div>
           <button
@@ -307,15 +461,20 @@ export default function AiReviewPreviewSheet({
           <div className="ai-trust-legend" role="note" aria-label="Fact vs AI estimate legend">
             <div className="ai-trust-legend-badges">
               <TrustBadge kind="fact" />
-              <span className="ai-trust-legend-text">Stated in chat</span>
+              <span className="ai-trust-legend-text">Stated verbatim</span>
             </div>
             <div className="ai-trust-legend-badges">
               <TrustBadge kind="estimate" />
-              <span className="ai-trust-legend-text">Suggested time / breakdown</span>
+              <span className="ai-trust-legend-text">Inferred / editable</span>
             </div>
+            {draft.sourceType && SOURCE_TYPE_LABELS[draft.sourceType] && (
+              <span className="badge ai-source-badge">
+                {SOURCE_TYPE_LABELS[draft.sourceType]}
+              </span>
+            )}
           </div>
 
-          {/* Warnings from /api/parse (assumed times, missing dates, skipped chatter) */}
+          {/* Warnings from /api/parse (clipped edges, assumed times, missing dates, low contrast) */}
           {warnings.length > 0 && (
             <div className="ai-warnings-box" role="note">
               <p className="ai-warnings-title">
@@ -329,7 +488,260 @@ export default function AiReviewPreviewSheet({
             </div>
           )}
 
-          {/* Default Visibility = Private + Optional Single-Record Push to Share */}
+          {/* Recurring Weekly Schedule Section (saves into recurring_commitments) */}
+          {recurringClasses.length > 0 && (
+            <section className="ai-recurring-section" aria-label="Recurring weekly schedule">
+              <div className="section-head">
+                <div>
+                  <h3 className="section-title">
+                    <span aria-hidden="true">🔁 </span>Recurring Weekly Schedule ({recurringClasses.length})
+                  </h3>
+                  <p className="qa-hint" style={{ marginTop: 2 }}>
+                    Saves as weekly commitments (Busy Only by default for Hub sync)
+                  </p>
+                </div>
+                {recurringClasses.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    onClick={handleToggleAllClasses}
+                  >
+                    {recurringClasses.every((r) => r.included) ? 'Uncheck all' : 'Select all'}
+                  </button>
+                )}
+              </div>
+
+              {recurringConflicts.size > 0 && (
+                <div className="ai-warnings-box" role="status">
+                  <p className="ai-warnings-title">
+                    <span aria-hidden="true">⚖️</span> Overlap or duplicate check ({recurringConflicts.size})
+                  </p>
+                  <p style={{ marginTop: 4 }}>
+                    Some selected rows overlap each other or match an existing weekly commitment. You can uncheck or adjust them below.
+                  </p>
+                </div>
+              )}
+
+              <div className="ai-review-list">
+                {recurringClasses.map((row, idx) => {
+                  const rowIdPrefix = `${titleId}-cls-${row.id}`
+                  const rowWarnings = recurringConflicts.get(row.id) || []
+                  const badgeKind = row.edited
+                    ? 'edited'
+                    : row.timeIsEstimate
+                      ? 'estimate'
+                      : 'fact'
+                  const hasHalfHourBorder =
+                    draft.sourceType === 'grid_calendar' &&
+                    row.timeIsEstimate &&
+                    !row.edited &&
+                    (String(row.startTime || '').endsWith(':30') ||
+                      String(row.endTime || '').endsWith(':30'))
+
+                  return (
+                    <article
+                      key={row.id}
+                      className={`card ai-review-card ai-recurring-card${row.included ? '' : ' is-excluded'}`}
+                      aria-label={`Weekly item ${idx + 1}: ${row.title}`}
+                    >
+                      <div className="ai-card-topbar">
+                        <button
+                          type="button"
+                          className={`ai-include-btn${row.included ? ' is-included' : ''}`}
+                          aria-pressed={row.included}
+                          onClick={() => updateRecurringClass(row.id, { included: !row.included })}
+                        >
+                          <span className="subtask-check" aria-hidden="true">
+                            {row.included ? '✓' : ''}
+                          </span>
+                          <span>{row.included ? 'Included' : 'Skipped'}</span>
+                        </button>
+
+                        <div className="badge-row">
+                          <span className="badge badge-started">
+                            <span aria-hidden="true">🔁</span> Weekly
+                          </span>
+                          <TrustBadge kind={badgeKind} />
+                          {hasHalfHourBorder && row.included && (
+                            <span className="badge badge-maybe">
+                              <span aria-hidden="true">🕒</span> Check border time
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {!row.included ? (
+                        <p className="ai-excluded-summary">
+                          <span className="ai-excluded-title">
+                            {row.courseCode ? `${row.courseCode} · ` : ''}
+                            {row.title}
+                          </span>{' '}
+                          · {DAY_NAMES[row.dayOfWeek]} {row.startTime}–{row.endTime} — skipped
+                        </p>
+                      ) : (
+                        <div className="ai-card-fields">
+                          {rowWarnings.length > 0 && (
+                            <div className="ai-row-warn-list" role="alert">
+                              {rowWarnings.map((msg, wIdx) => (
+                                <p key={`${row.id}-warn-${wIdx}`} className="badge badge-maybe ai-row-warn-badge">
+                                  <span aria-hidden="true">⚠</span> {msg}
+                                </p>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="two-col">
+                            <div>
+                              <label className="field-label" htmlFor={`${rowIdPrefix}-code`}>
+                                Code
+                              </label>
+                              <input
+                                id={`${rowIdPrefix}-code`}
+                                className="text-input"
+                                type="text"
+                                value={row.courseCode}
+                                onChange={(event) =>
+                                  updateRecurringClass(row.id, {
+                                    courseCode: event.target.value,
+                                    edited: true,
+                                  })
+                                }
+                                placeholder="e.g. CSIT321"
+                                maxLength={40}
+                              />
+                            </div>
+                            <div>
+                              <label className="field-label" htmlFor={`${rowIdPrefix}-cat`}>
+                                Category
+                              </label>
+                              <select
+                                id={`${rowIdPrefix}-cat`}
+                                className="text-input"
+                                value={row.category}
+                                onChange={(event) =>
+                                  updateRecurringClass(row.id, {
+                                    category: event.target.value,
+                                    edited: true,
+                                  })
+                                }
+                              >
+                                {COMMITMENT_CATEGORIES.map((cat) => (
+                                  <option key={cat.id} value={cat.id}>
+                                    {cat.icon} {cat.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="field-label" htmlFor={`${rowIdPrefix}-title`}>
+                              Title
+                            </label>
+                            <input
+                              id={`${rowIdPrefix}-title`}
+                              className="text-input"
+                              type="text"
+                              value={row.title}
+                              onChange={(event) =>
+                                updateRecurringClass(row.id, {
+                                  title: event.target.value,
+                                  edited: true,
+                                })
+                              }
+                              placeholder="Class, shift, org meeting, or routine"
+                              maxLength={120}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="field-label" htmlFor={`${rowIdPrefix}-day`}>
+                              Day
+                            </label>
+                            <select
+                              id={`${rowIdPrefix}-day`}
+                              className="text-input"
+                              value={row.dayOfWeek}
+                              onChange={(event) =>
+                                updateRecurringClass(row.id, {
+                                  dayOfWeek: Number(event.target.value),
+                                  edited: true,
+                                })
+                              }
+                            >
+                              {WEEK_ORDER.map((dow) => (
+                                <option key={dow} value={dow}>
+                                  {DAY_NAMES[dow]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="ai-recurring-grid">
+                            <div>
+                              <label className="field-label" htmlFor={`${rowIdPrefix}-start`}>
+                                Start
+                              </label>
+                              <TimeInput
+                                id={`${rowIdPrefix}-start`}
+                                value={row.startTime}
+                                onChange={(nextStart) =>
+                                  updateRecurringClass(row.id, {
+                                    startTime: nextStart,
+                                    edited: true,
+                                  })
+                                }
+                                ariaLabel={`Start time for ${row.title || row.courseCode || 'commitment'}`}
+                              />
+                            </div>
+                            <div>
+                              <label className="field-label" htmlFor={`${rowIdPrefix}-end`}>
+                                End
+                              </label>
+                              <TimeInput
+                                id={`${rowIdPrefix}-end`}
+                                value={row.endTime}
+                                onChange={(nextEnd) =>
+                                  updateRecurringClass(row.id, {
+                                    endTime: nextEnd,
+                                    edited: true,
+                                  })
+                                }
+                                ariaLabel={`End time for ${row.title || row.courseCode || 'commitment'}`}
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="field-label" htmlFor={`${rowIdPrefix}-loc`}>
+                              Location / mode
+                            </label>
+                            <input
+                              id={`${rowIdPrefix}-loc`}
+                              className="text-input"
+                              type="text"
+                              value={row.location}
+                              onChange={(event) =>
+                                updateRecurringClass(row.id, {
+                                  location: event.target.value,
+                                  edited: true,
+                                })
+                              }
+                              placeholder="Room, ONLINE, or venue"
+                              maxLength={100}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Default Visibility = Private + Optional Single-Record Push to Share (for one-time tasks) */}
+          {items.length > 0 && (
           <div className="detail-share-bar" style={{ marginTop: 0 }}>
             <div>
               <p className="field-label" style={{ marginBottom: 2 }}>
@@ -347,6 +759,7 @@ export default function AiReviewPreviewSheet({
               showCaret
             />
           </div>
+          )}
 
           {/* Bulk select toggle when multiple items were extracted */}
           {items.length > 1 && (
@@ -889,7 +1302,7 @@ export default function AiReviewPreviewSheet({
 
           {/* Primary Save Action + Visually Separated Discard Action */}
           <div className="ai-review-footer">
-            {includedItems.length === 0 && (
+            {totalSelectedCount === 0 && (
               <p className="qa-hint" style={{ textAlign: 'center', marginBottom: 'var(--space-2)' }}>
                 Include at least one item above to save to your planner, or discard this draft below.
               </p>
@@ -897,10 +1310,19 @@ export default function AiReviewPreviewSheet({
             <button
               type="submit"
               className="btn btn-primary btn-block"
-              disabled={validIncludedItems.length === 0 || hasBlankIncludedTitle}
+              disabled={totalValidToSave === 0 || hasBlankIncludedTitle || hasInvalidIncludedClass}
             >
-              <span aria-hidden="true">✓</span> Save {validIncludedItems.length}{' '}
-              {validIncludedItems.length === 1 ? 'task' : 'tasks'} to planner
+              <span aria-hidden="true">✓</span> Approve & Save{' '}
+              {[
+                validIncludedClasses.length > 0
+                  ? `${validIncludedClasses.length} weekly`
+                  : null,
+                validIncludedItems.length > 0
+                  ? `${validIncludedItems.length} ${validIncludedItems.length === 1 ? 'task' : 'tasks'}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' + ')}
             </button>
 
             <div className="task-secondary">

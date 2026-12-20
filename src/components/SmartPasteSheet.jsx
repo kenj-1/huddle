@@ -299,91 +299,116 @@ export default function SmartPasteSheet({
           )}
 
           {/* STATE 5: SUCCESS -> REVIEW READY */}
-          {isReady && trackedDraft && (
-            <div className="ai-state-box ai-state-ready" role="status" aria-live="polite">
-              {trackedDraft.items.length > 0 ? (
-                <>
-                  <p className="eyebrow">
-                    <span aria-hidden="true">✓</span> Review ready
-                  </p>
-                  <h3 className="ai-ready-heading">
-                    Found {trackedDraft.items.length}{' '}
-                    {trackedDraft.items.length === 1 ? 'actionable item' : 'actionable items'}
-                  </h3>
-                  <p className="ai-state-copy">
-                    Nothing has been added to your planner yet. Review facts vs. AI estimates, tweak any detail, and choose what to keep.
-                  </p>
-                  <ul className="ai-ready-preview-list">
-                    {trackedDraft.items.slice(0, 3).map((item) => (
-                      <li key={item.id} className="ai-ready-preview-item">
-                        <span aria-hidden="true">•</span>
-                        <span>{item.title}</span>
-                      </li>
-                    ))}
-                    {trackedDraft.items.length > 3 && (
-                      <li className="ai-ready-preview-more">
-                        +{trackedDraft.items.length - 3} more in preview
-                      </li>
-                    )}
-                  </ul>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-block"
-                    onClick={() => onOpenReview?.(trackedDraft.id)}
-                  >
-                    <span aria-hidden="true">✨</span> Review & edit{' '}
-                    {trackedDraft.items.length}{' '}
-                    {trackedDraft.items.length === 1 ? 'task' : 'tasks'}
-                  </button>
-                  <div className="task-secondary">
+          {isReady && trackedDraft && (() => {
+            const foundClasses = Array.isArray(trackedDraft.recurringClasses)
+              ? trackedDraft.recurringClasses
+              : []
+            const totalFound = trackedDraft.items.length + foundClasses.length
+            const previewEntries = [
+              ...foundClasses.slice(0, 2).map((cls) => ({
+                id: cls.id,
+                label: `${cls.courseCode ? `${cls.courseCode} · ` : ''}${cls.title} (Weekly)`,
+              })),
+              ...trackedDraft.items.slice(0, 3).map((item) => ({
+                id: item.id,
+                label: item.title,
+              })),
+            ].slice(0, 3)
+            const headingParts = []
+            if (trackedDraft.items.length > 0) {
+              headingParts.push(
+                `${trackedDraft.items.length} ${trackedDraft.items.length === 1 ? 'task' : 'tasks'}`,
+              )
+            }
+            if (foundClasses.length > 0) {
+              headingParts.push(
+                `${foundClasses.length} weekly ${foundClasses.length === 1 ? 'schedule item' : 'schedule items'}`,
+              )
+            }
+            return (
+              <div className="ai-state-box ai-state-ready" role="status" aria-live="polite">
+                {totalFound > 0 ? (
+                  <>
+                    <p className="eyebrow">
+                      <span aria-hidden="true">✓</span> Review ready
+                    </p>
+                    <h3 className="ai-ready-heading">
+                      Found {headingParts.join(' & ')}
+                    </h3>
+                    <p className="ai-state-copy">
+                      Nothing has been added to your planner yet. Review facts vs. AI estimates, tweak any detail, and choose what to keep.
+                    </p>
+                    <ul className="ai-ready-preview-list">
+                      {previewEntries.map((entry) => (
+                        <li key={entry.id} className="ai-ready-preview-item">
+                          <span aria-hidden="true">•</span>
+                          <span>{entry.label}</span>
+                        </li>
+                      ))}
+                      {totalFound > previewEntries.length && (
+                        <li className="ai-ready-preview-more">
+                          +{totalFound - previewEntries.length} more in preview
+                        </li>
+                      )}
+                    </ul>
                     <button
                       type="button"
-                      className="btn btn-quiet"
-                      onClick={handleStartAnother}
+                      className="btn btn-primary btn-block"
+                      onClick={() => onOpenReview?.(trackedDraft.id)}
                     >
-                      Paste another message
+                      <span aria-hidden="true">✨</span> Review & edit {totalFound}{' '}
+                      {totalFound === 1 ? 'item' : 'items'}
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-quiet"
-                      onClick={requestClose}
-                    >
-                      Review later
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p className="eyebrow">
-                    <span aria-hidden="true">🌿</span> Checked message
-                  </p>
-                  <h3 className="ai-ready-heading">No actionable tasks stood out</h3>
-                  <p className="ai-state-copy">
-                    {trackedDraft.warnings[0] ||
-                      'That message looked like general conversation without a clear deadline, deliverable, or meeting.'}
-                  </p>
-                  <div className="notice-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={handleEditZeroResult}
-                    >
-                      Edit pasted text
-                    </button>
-                    {onSwitchToQuickAdd && (
+                    <div className="task-secondary">
                       <button
                         type="button"
-                        className="btn btn-secondary"
-                        onClick={onSwitchToQuickAdd}
+                        className="btn btn-quiet"
+                        onClick={handleStartAnother}
                       >
-                        Add with Quick Add
+                        Scan or paste another
                       </button>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+                      <button
+                        type="button"
+                        className="btn btn-quiet"
+                        onClick={requestClose}
+                      >
+                        Review later
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="eyebrow">
+                      <span aria-hidden="true">🌿</span> Checked source
+                    </p>
+                    <h3 className="ai-ready-heading">No actionable items stood out</h3>
+                    <p className="ai-state-copy">
+                      {trackedDraft.warnings[0] ||
+                        'That source did not contain a clear deadline, deliverable, meeting, or repeating schedule.'}
+                    </p>
+                    <div className="notice-actions">
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={handleEditZeroResult}
+                      >
+                        Edit or try again
+                      </button>
+                      {onSwitchToQuickAdd && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary"
+                          onClick={onSwitchToQuickAdd}
+                        >
+                          Add with Quick Add
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            )
+          })()}
 
           {/* PASTE FORM + STATES 1 (Empty), 3 (Offline), and 4 (Error) */}
           {!isParsing && !isReady && (
