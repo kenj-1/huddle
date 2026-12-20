@@ -19,14 +19,17 @@ import {
   updateAiDraft,
 } from './services/aiParseQueue'
 import {
+  clearMutationQueue,
   enqueueMutation,
   flushMutationQueue,
+  getJustSyncedCount,
   getPendingCount,
   hasPendingFor,
   installMutationQueueAutoFlush,
   isFlushing,
   pendingIdsFor,
   runOrEnqueue,
+  setMutationQueueUser,
   subscribeMutationQueue,
 } from './services/mutationQueue'
 import {
@@ -66,6 +69,11 @@ import {
   clearCategoryMemory,
   setCategoryMemoryUser,
 } from './utils/categoryMemory'
+import {
+  clearDurationCalibration,
+  recordActualDuration,
+  setDurationCalibrationUser,
+} from './utils/durationCalibration'
 import { addDays, startOfDay } from './utils/dates'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
 import {
@@ -198,6 +206,7 @@ export default function App() {
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
   const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
   const [toast, setToast] = useState(null)
+  const [calibrationPrompt, setCalibrationPrompt] = useState(null)
   const aiQueue = useAiParseQueue()
   const [appConfig, setAppConfig] = useState(() => readJSON(STORAGE_KEYS.appConfig, {}) ?? {})
   const [dismissedBanner, setDismissedBanner] = useState(() =>
@@ -207,6 +216,7 @@ export default function App() {
   const [queueSnapshot, setQueueSnapshot] = useState(() => ({
     pending: getPendingCount(),
     flushing: isFlushing() ? getPendingCount() : 0,
+    justSynced: getJustSyncedCount(),
   }))
 
   const lastSyncAtRef = useRef(0)
@@ -223,7 +233,16 @@ export default function App() {
     userRef.current = user
     setSpaceSessionUser(user)
     setCategoryMemoryUser(user)
+    setDurationCalibrationUser(user)
+    setMutationQueueUser(user?.id ?? null)
   }, [user])
+
+  // Auto-dismiss optional actual-duration chip bar after 9 seconds.
+  useEffect(() => {
+    if (!calibrationPrompt?.id) return undefined
+    const timer = window.setTimeout(() => setCalibrationPrompt(null), 9000)
+    return () => window.clearTimeout(timer)
+  }, [calibrationPrompt?.id])
 
   // Subscribe to mutationQueue status & install automatic online/load flush (zero polling).
   useEffect(() => {
@@ -749,11 +768,28 @@ export default function App() {
     const signedOutUid = user?.id ?? null
     await signOutUser().catch(() => null)
     clearCategoryMemory(signedOutUid)
+    clearDurationCalibration(signedOutUid)
+    clearMutationQueue()
     setCategoryMemoryUser(null)
+    setDurationCalibrationUser(null)
+    setMutationQueueUser(null)
     setSpaceSessionUser(null)
+    // Clear user-specific local caches so shared browsers never flash a previous account's data.
+    removeKey(STORAGE_KEYS.tasks)
+    removeKey(STORAGE_KEYS.subtasks)
+    removeKey(STORAGE_KEYS.commitments)
+    removeKey(STORAGE_KEYS.rosterCache)
+    removeKey(STORAGE_KEYS.hubFeedCache)
+    removeKey(STORAGE_KEYS.hubBusyCache)
+    removeKey(STORAGE_KEYS.quickAddDraft)
+    removeKey(STORAGE_KEYS.smartPasteDraft)
+    setTasks([])
+    setSubtasks([])
+    setCommitments([])
+    setCalibrationPrompt(null)
     setUser(null)
     setSpaces(readSpacesCache(null))
-    showUndo('Signed out. Local preview stays active on this device.')
+    showUndo('Signed out and cleared cached data on this device.')
   }
 
   /* ---------- Profile Mutations (Immediate Save + 5s Undo) ---------- */
@@ -816,6 +852,13 @@ export default function App() {
           { status: 'done', completedAt: new Date().toISOString() },
           `Done: “${shortTitle(task.title)}”. Nice work.`,
         )
+        setCalibrationPrompt({
+          id: `${Date.now()}-${task.id}`,
+          taskId: task.id,
+          course: task.course || '',
+          category: task.category || 'task',
+          estimatedMinutes: task.estimatedMinutes || profile.preferredSessionMinutes || 25,
+        })
       }
     },
     start: (taskId) => {
@@ -1481,7 +1524,8 @@ export default function App() {
 
   const showQueuePill =
     queueSnapshot.flushing > 0 ||
-    (queueSnapshot.pending > 0 && (Boolean(user) || !isOnline))
+    (queueSnapshot.pending > 0 && (Boolean(user) || !isOnline)) ||
+    queueSnapshot.justSynced > 0
 
   if (maintenanceMode) {
     return (
@@ -1581,23 +1625,37 @@ export default function App() {
       {/* Subtle non-blocking mutation queue pill (WBS 3.1.3) */}
       {showQueuePill && (
         <div className="queue-pill-wrap" role="status" aria-live="polite">
-          <div className="queue-pill">
-            <span aria-hidden="true">{queueSnapshot.flushing > 0 ? '⟳' : '☁︎'}</span>
+          <div
+            className={`queue-pill${
+              queueSnapshot.flushing === 0 && queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0
+                ? ' is-synced'
+                : ''
+            }`}
+          >
+            <span aria-hidden="true">
+              {queueSnapshot.flushing > 0
+                ? '⟳'
+                : queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0
+                  ? '✓'
+                  : '☁︎'}
+            </span>
             <span>
               {queueSnapshot.flushing > 0
-                ? `Syncing ${queueSnapshot.flushing} offline ${
+                ? `Syncing ${queueSnapshot.flushing} ${
                     queueSnapshot.flushing === 1 ? 'change' : 'changes'
                   }...`
-                : `${queueSnapshot.pending} queued offline`}
+                : queueSnapshot.pending > 0
+                  ? `${queueSnapshot.pending} queued offline`
+                  : 'All changes synced'}
             </span>
           </div>
-          {isOnline && queueSnapshot.flushing === 0 && (
+          {isOnline && queueSnapshot.flushing === 0 && queueSnapshot.pending > 0 && (
             <button
               type="button"
               className="btn btn-quiet btn-sm"
               onClick={() => {
                 const executors = buildAllExecutors(user?.id)
-                if (executors) flushMutationQueue(executors).catch(() => null)
+                if (executors) flushMutationQueue(executors, { force: true }).catch(() => null)
               }}
             >
               Sync now
@@ -1691,6 +1749,45 @@ export default function App() {
           </span>
         </footer>
       </main>
+
+      {/* Optional, non-blocking actual-duration chip bar for completion calibration (WBS 3.3.1) */}
+      {calibrationPrompt && (
+        <div
+          className="calibration-bar"
+          role="region"
+          aria-label="Log actual task duration (optional)"
+        >
+          <span className="calibration-label">Took ~</span>
+          <div className="calibration-chips">
+            {[15, 25, 45].map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                className="calibration-chip"
+                onClick={() => {
+                  recordActualDuration({
+                    course: calibrationPrompt.course,
+                    category: calibrationPrompt.category,
+                    estimatedMinutes: calibrationPrompt.estimatedMinutes,
+                    actualMinutes: minutes,
+                  })
+                  setCalibrationPrompt(null)
+                  showUndo(`Noted ~${minutes}m for future estimates.`)
+                }}
+              >
+                {minutes}m
+              </button>
+            ))}
+            <button
+              type="button"
+              className="calibration-chip is-skip"
+              onClick={() => setCalibrationPrompt(null)}
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
 
       <UndoToast toast={toast} onDismiss={dismissToast} />
 
