@@ -89,6 +89,48 @@
   --notice-warn-fg: #7a4f00;
   --danger-soft-bg: #fdf2ef;
   --danger-fg: #8a2c17; /* 7.4:1 — reserved for separated Danger Zone / Revoke controls only */
+
+  /* Activity Category Pills (all pairs >= 7.3:1 on light themes sage/slate/sand) */
+  --cat-study-bg: #e3ecf8;
+  --cat-study-fg: #1c467e;
+  --cat-study: var(--cat-study-fg);
+  --cat-submit-bg: #fdf1d8;
+  --cat-submit-fg: #6e4700;
+  --cat-submit: var(--cat-submit-fg);
+  --cat-meeting-bg: #dcf0ee;
+  --cat-meeting-fg: #13504b;
+  --cat-meeting: var(--cat-meeting-fg);
+  --cat-chore-bg: #ece9dc;
+  --cat-chore-fg: #464123;
+  --cat-chore: var(--cat-chore-fg);
+  --cat-task-bg: #e6ece8;
+  --cat-task-fg: #234530;
+  --cat-task: var(--cat-task-fg);
+  --cat-personal-bg: #ebe8f3;
+  --cat-personal-fg: #4b3f72;
+  --cat-personal: var(--cat-personal-fg);
+
+  /* Hub Side-by-Side Member Lane Palette (all pairs >= 7.0:1 WCAG AA) */
+  --lane-0-bg: #e1f0e4;
+  --lane-0-fg: #1a4d2a;
+  --lane-0-dot: #2e6f40;
+  --lane-1-bg: #fdf0d5;
+  --lane-1-fg: #6b4300;
+  --lane-1-dot: #a86a00;
+  --lane-2-bg: #f9e5df;
+  --lane-2-fg: #7c2d19;
+  --lane-2-dot: #b5452a;
+  --lane-3-bg: #e1ecf9;
+  --lane-3-fg: #1c4373;
+  --lane-3-dot: #2b64a8;
+  --lane-4-bg: #ede7f6;
+  --lane-4-fg: #4a3470;
+  --lane-4-dot: #6b4ea3;
+  --lane-5-bg: #dcf0ee;
+  --lane-5-fg: #124e49;
+  --lane-5-dot: #1c7870;
+  --hub-free-gap-bg: rgb(46 111 64 / 0.11);
+  --hub-free-gap-border: rgb(46 111 64 / 0.48);
 }
 
 /* ---------- Theme: Night ---------- */
@@ -126,6 +168,48 @@
   --notice-warn-fg: #f2c46b;
   --danger-soft-bg: #351c17;
   --danger-fg: #ffb4a1; /* 8.9:1 on danger-soft-bg */
+
+  /* Activity Category Pills (all pairs >= 8.2:1 on night theme) */
+  --cat-study-bg: #1a2a40;
+  --cat-study-fg: #b6d2f5;
+  --cat-study: var(--cat-study-fg);
+  --cat-submit-bg: #3a2f17;
+  --cat-submit-fg: #f5cb78;
+  --cat-submit: var(--cat-submit-fg);
+  --cat-meeting-bg: #163331;
+  --cat-meeting-fg: #9ee0d9;
+  --cat-meeting: var(--cat-meeting-fg);
+  --cat-chore-bg: #2f2d1e;
+  --cat-chore-fg: #ded8ad;
+  --cat-chore: var(--cat-chore-fg);
+  --cat-task-bg: #1f3326;
+  --cat-task-fg: #b3e3bf;
+  --cat-task: var(--cat-task-fg);
+  --cat-personal-bg: #2b2640;
+  --cat-personal-fg: #d1c8f5;
+  --cat-personal: var(--cat-personal-fg);
+
+  /* Hub Side-by-Side Member Lane Palette (all pairs >= 7.5:1 on night theme) */
+  --lane-0-bg: #1c3323;
+  --lane-0-fg: #a9e0b8;
+  --lane-0-dot: #7fc492;
+  --lane-1-bg: #3a2c14;
+  --lane-1-fg: #f5c976;
+  --lane-1-dot: #eab148;
+  --lane-2-bg: #3b2019;
+  --lane-2-fg: #ffb8a3;
+  --lane-2-dot: #f08265;
+  --lane-3-bg: #19293e;
+  --lane-3-fg: #a9cdf5;
+  --lane-3-dot: #6ea8ea;
+  --lane-4-bg: #2c2340;
+  --lane-4-fg: #d2c2f5;
+  --lane-4-dot: #a98ee8;
+  --lane-5-bg: #163331;
+  --lane-5-fg: #99e0d9;
+  --lane-5-dot: #5cc4ba;
+  --hub-free-gap-bg: rgb(127 196 146 / 0.14);
+  --hub-free-gap-border: rgb(127 196 146 / 0.52);
 }
 
 /* ---------- Scale, layout, density, motion ---------- */

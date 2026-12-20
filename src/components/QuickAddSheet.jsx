@@ -2,10 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatDue } from '../utils/dates'
-import { parseQuickAdd } from '../utils/parseQuickAdd'
+import { parseQuickAddText } from '../utils/parseQuickAdd'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
 import { DEFAULT_ESTIMATE_MINUTES } from '../utils/taskModel'
+import { getTaskSuggestions } from '../utils/taskSuggestions'
 
 const DURATION_OPTIONS = [15, 25, 30, 45, 60, 90, 120]
 
@@ -14,6 +15,7 @@ function buildEmptyDraft(defaultMinutes = DEFAULT_ESTIMATE_MINUTES) {
     text: '',
     course: '',
     estimatedMinutes: defaultMinutes,
+    manualDuration: false,
     certainty: 'confirmed',
     visibility: 'private',
     sharedSpaceId: null,
@@ -32,6 +34,7 @@ function loadDraft(defaultMinutes, prefill = null) {
     return {
       ...base,
       estimatedMinutes: Number(prefill.estimatedMinutes) || defaultMinutes,
+      manualDuration: Boolean(prefill.estimatedMinutes),
       visibility: share.visibility,
       sharedSpaceId: share.sharedSpaceId,
     }
@@ -48,6 +51,7 @@ function loadDraft(defaultMinutes, prefill = null) {
     ...saved,
     text: typeof saved.text === 'string' ? saved.text : '',
     course: typeof saved.course === 'string' ? saved.course : '',
+    manualDuration: Boolean(saved.manualDuration),
     visibility: share.visibility,
     sharedSpaceId: share.sharedSpaceId,
     ignoredDates: Array.isArray(saved.ignoredDates) ? saved.ignoredDates : [],
@@ -73,9 +77,14 @@ function hasDraftContent(draft) {
 export default function QuickAddSheet({
   defaultMinutes = DEFAULT_ESTIMATE_MINUTES,
   spaces = [],
+  existingTasks = [],
+  existingClasses = [],
   prefill = null,
+  readyAiDraftCount = 0,
   onClose,
   onSave,
+  onOpenSmartPaste,
+  onOpenReadyReview,
   onOpenSpacesSettings,
 }) {
   const [initialDraft] = useState(() => loadDraft(defaultMinutes, prefill))
@@ -93,6 +102,7 @@ export default function QuickAddSheet({
       : null,
   )
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
+  const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
 
   const inputRef = useRef(null)
   const titleId = useId()
@@ -121,12 +131,41 @@ export default function QuickAddSheet({
   }, [draft, prefill])
 
   const parsed = useMemo(
-    () => parseQuickAdd(draft.text, { ignoredText: draft.ignoredDates }),
+    () => parseQuickAddText(draft.text, { ignoredText: draft.ignoredDates }),
     [draft.text, draft.ignoredDates],
   )
+  const suggestions = useMemo(
+    () =>
+      getTaskSuggestions({
+        rawTitle: parsed.cleanTitle || draft.text,
+        existingTasks,
+        existingClasses,
+        courseOrSubject: draft.course,
+      }),
+    [parsed.cleanTitle, draft.text, existingTasks, existingClasses, draft.course],
+  )
+  const visibleTitleSuggestions = dismissedSuggestions.titles
+    ? []
+    : suggestions.titleSuggestions
+  const showCourseChip =
+    Boolean(suggestions.courseSuggestion) &&
+    !dismissedSuggestions.course &&
+    draft.course.trim().length === 0
+  const hasAnySuggestion = visibleTitleSuggestions.length > 0 || showCourseChip
   const canSave = parsed.cleanTitle.length > 0
-  const typedDueLabel = parsed.parsedDate
+  const detectedMinutes = parsed.estimatedMinutes
+  const effectiveEstimatedMinutes =
+    !draft.manualDuration && detectedMinutes
+      ? detectedMinutes
+      : Number(draft.estimatedMinutes) || defaultMinutes
+
+  const typedBaseDueLabel = parsed.parsedDate
     ? formatDue(parsed.parsedDate, parsed.hasTime)
+    : null
+  const typedDueLabel = typedBaseDueLabel
+    ? detectedMinutes || draft.manualDuration
+      ? `${typedBaseDueLabel} · ${effectiveEstimatedMinutes}m`
+      : typedBaseDueLabel
     : null
   const activeDueLabel = typedDueLabel || prefillSlot?.slotLabel || null
 
@@ -134,7 +173,22 @@ export default function QuickAddSheet({
 
   const handleTextChange = (event) => {
     const text = event.target.value
-    update(text.trim() ? { text } : { text, ignoredDates: [] })
+    setDismissedSuggestions({})
+    update(
+      text.trim()
+        ? { text }
+        : { text, ignoredDates: [], manualDuration: false, estimatedMinutes: defaultMinutes },
+    )
+  }
+
+  const handleApplyTitleSuggestion = (candidate) => {
+    const nextText =
+      parsed.matchedText && parsed.parsedDate
+        ? `${candidate} ${parsed.matchedText}`
+        : candidate
+    update({ text: nextText })
+    setDismissedSuggestions((prev) => ({ ...prev, titles: true }))
+    inputRef.current?.focus()
   }
 
   const dismissDate = () => {
@@ -165,7 +219,7 @@ export default function QuickAddSheet({
         scheduledStart = dueAt
         scheduledEnd = new Date(
           parsed.parsedDate.getTime() +
-            (Number(draft.estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES) * 60_000,
+            (Number(effectiveEstimatedMinutes) || DEFAULT_ESTIMATE_MINUTES) * 60_000,
         ).toISOString()
       }
     } else if (prefillSlot?.dueAt) {
@@ -173,10 +227,10 @@ export default function QuickAddSheet({
       hasTime = prefillSlot.hasTime
       scheduledStart = prefillSlot.scheduledStart
       scheduledEnd =
-        prefillSlot.scheduledStart && draft.estimatedMinutes
+        prefillSlot.scheduledStart && effectiveEstimatedMinutes
           ? new Date(
               new Date(prefillSlot.scheduledStart).getTime() +
-                Number(draft.estimatedMinutes) * 60_000,
+                Number(effectiveEstimatedMinutes) * 60_000,
             ).toISOString()
           : prefillSlot.scheduledEnd
     }
@@ -188,7 +242,7 @@ export default function QuickAddSheet({
       scheduledStart,
       scheduledEnd,
       course: draft.course.trim() || null,
-      estimatedMinutes: draft.estimatedMinutes,
+      estimatedMinutes: effectiveEstimatedMinutes,
       certainty: draft.certainty,
       visibility: effectiveShare.visibility,
       sharedSpaceId: effectiveShare.sharedSpaceId,
@@ -289,12 +343,89 @@ export default function QuickAddSheet({
             </p>
           )}
 
+          {hasAnySuggestion && (
+            <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
+              <div className="smart-suggest-head">
+                <span className="smart-suggest-label">
+                  <span aria-hidden="true">✨</span> Based on your pattern
+                </span>
+                <button
+                  type="button"
+                  className="smart-suggest-dismiss"
+                  onClick={() => setDismissedSuggestions({ titles: true, course: true })}
+                  aria-label="Dismiss suggestions"
+                >
+                  <span aria-hidden="true">✕</span>
+                </button>
+              </div>
+              <div className="smart-suggest-row">
+                {visibleTitleSuggestions.map((candidate) => (
+                  <button
+                    key={candidate}
+                    type="button"
+                    className="suggest-chip"
+                    onClick={() => handleApplyTitleSuggestion(candidate)}
+                  >
+                    <span aria-hidden="true">✨</span> {candidate}
+                  </button>
+                ))}
+                {showCourseChip && (
+                  <button
+                    type="button"
+                    className="suggest-chip suggest-chip-accent"
+                    onClick={() => {
+                      update({ course: suggestions.courseSuggestion })
+                      setDismissedSuggestions((prev) => ({ ...prev, course: true }))
+                    }}
+                  >
+                    <span aria-hidden="true">#</span> Set course: {suggestions.courseSuggestion}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <p id={hintId} className="qa-hint">
             {restored ? '↺ Picked up your saved draft. ' : ''}
             {prefillSlot && !typedDueLabel
-              ? `Pre-filled for ${prefillSlot.slotLabel} (${draft.estimatedMinutes}m) — just type a title.`
-              : 'Just a title is enough — dates like “tomorrow 3pm” are picked up automatically.'}
+              ? `Pre-filled for ${prefillSlot.slotLabel} (${effectiveEstimatedMinutes}m) — just type a title.`
+              : 'Just a title is enough — dates like “tomorrow 3pm” or “ugma 7-8am” are picked up automatically.'}
           </p>
+
+          {onOpenSmartPaste && (
+            <div className="qa-smart-paste-row">
+              <button
+                type="button"
+                className="smart-paste-entry"
+                onClick={onOpenSmartPaste}
+              >
+                <span className="smart-paste-entry-icon" aria-hidden="true">
+                  ✨
+                </span>
+                <span className="smart-paste-entry-copy">
+                  <span className="smart-paste-entry-title">
+                    Paste message or scan screenshot
+                  </span>
+                  <span className="smart-paste-entry-sub">
+                    Extract tasks & dates from Messenger, LMS posts, or photos
+                  </span>
+                </span>
+                <span className="smart-paste-entry-arrow" aria-hidden="true">
+                  →
+                </span>
+              </button>
+              {readyAiDraftCount > 0 && onOpenReadyReview && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm btn-block"
+                  onClick={onOpenReadyReview}
+                >
+                  <span aria-hidden="true">✓</span> Review extracted plan ({readyAiDraftCount}{' '}
+                  ready)
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             type="button"
@@ -332,8 +463,8 @@ export default function QuickAddSheet({
                       key={minutes}
                       type="button"
                       className="option-btn"
-                      aria-pressed={draft.estimatedMinutes === minutes}
-                      onClick={() => update({ estimatedMinutes: minutes })}
+                      aria-pressed={effectiveEstimatedMinutes === minutes}
+                      onClick={() => update({ estimatedMinutes: minutes, manualDuration: true })}
                     >
                       {minutes}m
                     </button>

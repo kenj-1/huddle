@@ -304,7 +304,11 @@ export async function fetchMyTasks(userId) {
   if (!userId) return []
   const { data, error } = await selectOwnedRows('tasks', userId, 500)
   if (error) throw friendlyError('We couldn’t load your latest tasks.', error)
-  return Array.isArray(data) ? data : []
+  const rows = Array.isArray(data) ? data : []
+  if (rows.length > 0 && rows[0] && typeof rows[0] === 'object' && !('category' in rows[0])) {
+    unsupportedColumns.tasks?.add('category')
+  }
+  return rows
 }
 
 export async function upsertRemoteTask(userId, task) {

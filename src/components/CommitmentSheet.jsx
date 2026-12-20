@@ -1,7 +1,16 @@
 import { useId, useRef, useState } from 'react'
+import TimeInput from './TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
-import { SHORT_DAY_NAMES, WEEK_ORDER } from '../utils/dates'
+import { clockToMinutes, SHORT_DAY_NAMES, WEEK_ORDER } from '../utils/dates'
+import { addMinutesToClock } from '../utils/parseTimeInput'
 import { COMMITMENT_CATEGORIES } from '../utils/taskModel'
+
+const DURATION_PRESETS = [
+  { label: '1h', minutes: 60 },
+  { label: '1.5h', minutes: 90 },
+  { label: '2h', minutes: 120 },
+  { label: '3h', minutes: 180 },
+]
 
 /**
  * Mobile bottom sheet to add or edit weekly `recurring_commitments` (WBS 1.3.2).
@@ -43,6 +52,32 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
     )
   }
 
+  const startMinutes = clockToMinutes(startTime)
+  const endMinutes = clockToMinutes(endTime)
+  const currentDurationMinutes =
+    startMinutes !== null && endMinutes !== null ? endMinutes - startMinutes : null
+  const isTimeInvalid =
+    !startTime || !endTime || startMinutes === null || endMinutes === null || endMinutes <= startMinutes
+
+  const handleStartTimeChange = (nextStart) => {
+    const prevDuration =
+      currentDurationMinutes !== null && currentDurationMinutes > 0 ? currentDurationMinutes : 60
+    setStartTime(nextStart)
+    const nextStartMinutes = clockToMinutes(nextStart)
+    const currentEndMinutes = clockToMinutes(endTime)
+    if (
+      nextStartMinutes !== null &&
+      (currentEndMinutes === null || nextStartMinutes >= currentEndMinutes)
+    ) {
+      setEndTime(addMinutesToClock(nextStart, prevDuration))
+    }
+  }
+
+  const handleDurationPreset = (minutes) => {
+    if (!startTime) return
+    setEndTime(addMinutesToClock(startTime, minutes))
+  }
+
   const handleSubmit = (event) => {
     event.preventDefault()
     setValidationError('')
@@ -53,8 +88,8 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
       titleInputRef.current?.focus()
       return
     }
-    if (!startTime || !endTime || endTime <= startTime) {
-      setValidationError('End time needs to be after start time.')
+    if (isTimeInvalid) {
+      setValidationError('End time should be after start time.')
       return
     }
 
@@ -156,12 +191,11 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
               <label className="field-label" htmlFor={`${titleId}-start`}>
                 Start time
               </label>
-              <input
+              <TimeInput
                 id={`${titleId}-start`}
-                className="text-input"
-                type="time"
                 value={startTime}
-                onChange={(event) => setStartTime(event.target.value)}
+                onChange={handleStartTimeChange}
+                ariaLabel="Start time"
                 required
               />
             </div>
@@ -169,16 +203,36 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
               <label className="field-label" htmlFor={`${titleId}-end`}>
                 End time
               </label>
-              <input
+              <TimeInput
                 id={`${titleId}-end`}
-                className="text-input"
-                type="time"
                 value={endTime}
-                onChange={(event) => setEndTime(event.target.value)}
+                onChange={setEndTime}
+                ariaLabel="End time"
                 required
               />
             </div>
           </div>
+
+          <div className="duration-preset-row" role="group" aria-label="Quick duration presets">
+            <span className="duration-preset-label">Length</span>
+            {DURATION_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="duration-preset-chip"
+                aria-pressed={currentDurationMinutes === preset.minutes}
+                onClick={() => handleDurationPreset(preset.minutes)}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {isTimeInvalid && (
+            <p className="time-inline-warning" role="alert">
+              End time should be after start time
+            </p>
+          )}
 
           <div className="two-col">
             <div>
@@ -211,7 +265,7 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
             </div>
           </div>
 
-          <button type="submit" className="btn btn-primary btn-block">
+          <button type="submit" className="btn btn-primary btn-block" disabled={isTimeInvalid}>
             {isEditing ? 'Save changes' : selectedDays.length > 1 ? `Add to ${selectedDays.length} days` : 'Add commitment'}
           </button>
         </form>

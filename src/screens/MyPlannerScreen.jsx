@@ -54,6 +54,7 @@ export default function MyPlannerScreen({
   defaultVisibility = 'busy_only',
   onRetry,
   onAddTask,
+  onOpenAutoSchedule,
   onOpenSpacesSettings,
   taskActions,
   subtaskActions,
@@ -258,6 +259,18 @@ export default function MyPlannerScreen({
           Classes
         </button>
       </div>
+
+      {subView !== 'schedule' && courseGroups.length > 0 && onOpenAutoSchedule && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-block"
+          onClick={() =>
+            onOpenAutoSchedule(3, subView === 'calendar' ? selectedDate : null)
+          }
+        >
+          <span aria-hidden="true">✨</span> Auto-schedule free time
+        </button>
+      )}
 
       {/* State: Offline */}
       {!isOnline && (
@@ -628,6 +641,8 @@ export default function MyPlannerScreen({
           task={selectedTask}
           subtasks={selectedTaskSubtasks}
           spaces={spaces}
+          existingTasks={tasks}
+          existingClasses={commitments}
           onClose={() => setSelectedTaskId(null)}
           onSaveTask={taskActions.edit}
           onUpdateShare={taskActions.updateShare}
@@ -769,6 +784,10 @@ function PlannerTaskCard({
           spaces={spaces}
           onClick={() => onShareTask(task.id)}
         />
+        <span className={`badge ${isMaybe ? 'badge-maybe' : 'badge-confirmed'}`}>
+          <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
+          {isMaybe ? 'Maybe' : 'Confirmed'}
+        </span>
       </div>
 
       {!isDone && (
@@ -789,11 +808,12 @@ function PlannerTaskCard({
           </button>
           <button
             type="button"
-            className={`btn btn-sm btn-certainty ${isMaybe ? 'is-maybe' : 'is-confirmed'}`}
+            className={`btn btn-sm btn-certainty ${isMaybe ? 'is-confirmed' : 'is-maybe'}`}
             onClick={() => taskActions.toggleCertainty(task.id)}
+            aria-label={isMaybe ? 'Currently Maybe — tap to confirm' : 'Currently Confirmed — tap to mark as maybe'}
           >
-            <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
-            {isMaybe ? 'Maybe' : 'Confirmed'}
+            <span aria-hidden="true">{isMaybe ? '✓' : '?'}</span>{' '}
+            {isMaybe ? 'Confirm' : 'Mark Maybe'}
           </button>
         </div>
       )}

@@ -7,6 +7,29 @@ function readStack(state) {
 }
 
 /**
+ * Replaces one overlay key with another in `window.history.state` in-place so switching
+ * directly between sibling modal sheets (e.g. Quick Add -> Smart Paste -> Review Preview)
+ * keeps Android Back to a single LIFO swipe without phantom history entries.
+ */
+export function replaceOverlayInHistory(fromKey, toKey) {
+  if (typeof window === 'undefined' || !fromKey || !toKey) return
+  const currentStack = readStack(window.history.state)
+  const idx = currentStack.lastIndexOf(fromKey)
+  if (idx === -1) return
+  const nextStack = [...currentStack]
+  nextStack[idx] = toKey
+  const deduped = nextStack.filter((item, pos) => nextStack.indexOf(item) === pos)
+  window.history.replaceState(
+    {
+      ...(window.history.state ?? {}),
+      huddleOverlay: deduped[deduped.length - 1] ?? null,
+      huddleStack: deduped,
+    },
+    '',
+  )
+}
+
+/**
  * Hooks an overlay into browser history so the Android Back gesture closes overlays in LIFO order.
  * - Supports nested overlays (e.g. Settings → Join Space → Sign In, or Planner → Task Detail → Share Sheet)
  *   by maintaining `huddleStack` in `history.state` (StrictMode-safe).

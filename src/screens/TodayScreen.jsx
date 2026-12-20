@@ -7,7 +7,9 @@ import {
   formatDue,
   formatLongDate,
   formatMinutes,
+  formatTime,
   formatTimeRange,
+  isSameDay,
 } from '../utils/dates'
 import {
   buildTodayPlan,
@@ -45,6 +47,7 @@ export default function TodayScreen({
   onOpenAuth,
   onDismissAuthBanner,
   onOpenSchedule,
+  onOpenAutoSchedule,
   onOpenSpacesSettings,
   onRetry,
   onAdd,
@@ -88,10 +91,12 @@ export default function TodayScreen({
 
   const hasActive = Boolean(plan.suggested)
   const showEmpty = !hasActive && !(status === 'error' && tasks.length === 0)
+  const cap = Math.max(60, Number(maxDailyMinutes) || DAILY_CAPACITY_MINUTES)
+  const overMinutes = Math.max(0, plan.plannedMinutes - cap)
 
   return (
     <div className="screen">
-      <ScreenHeader now={now} />
+      <ScreenHeader now={now} overMinutes={hasActive ? overMinutes : 0} />
 
       {!isOnline && (
         <div className="notice notice-offline" role="status">
@@ -198,6 +203,7 @@ export default function TodayScreen({
             plannedMinutes={plan.plannedMinutes}
             commitmentMinutes={commitmentMinutes}
             maxDailyMinutes={maxDailyMinutes}
+            onOpenAutoSchedule={onOpenAutoSchedule ? () => onOpenAutoSchedule(1) : null}
           />
           <SuggestedCard
             task={plan.suggested}
@@ -267,7 +273,14 @@ export default function TodayScreen({
       )}
 
       {showEmpty && (
-        <EmptyState doneToday={plan.doneToday} upcomingCount={plan.upcomingCount} onAdd={onAdd} />
+        <EmptyState
+          doneToday={plan.doneToday}
+          upcomingCount={plan.upcomingCount}
+          onAdd={onAdd}
+          onOpenAutoSchedule={
+            plan.upcomingCount > 0 && onOpenAutoSchedule ? () => onOpenAutoSchedule(3) : null
+          }
+        />
       )}
 
       {moveTarget && (
@@ -295,6 +308,8 @@ export default function TodayScreen({
           task={detailTask}
           subtasks={detailSubtasks}
           spaces={spaces}
+          existingTasks={tasks}
+          existingClasses={commitments}
           onClose={() => setDetailTaskId(null)}
           onSaveTask={actions.edit}
           onUpdateShare={actions.updateShare}
@@ -309,13 +324,18 @@ export default function TodayScreen({
   )
 }
 
-function ScreenHeader({ now }) {
+function ScreenHeader({ now, overMinutes = 0 }) {
   return (
     <header className="screen-header">
       <div>
         <p className="screen-date">{formatLongDate(now)}</p>
         <h1 className="screen-title">Today</h1>
       </div>
+      {overMinutes > 0 && (
+        <span className="auto-overload-pill" role="status">
+          <span aria-hidden="true">⚖️</span> Heavy pace · +{formatMinutes(overMinutes)}
+        </span>
+      )}
     </header>
   )
 }
@@ -335,7 +355,12 @@ function TodaySkeleton({ now }) {
   )
 }
 
-function CapacityBar({ plannedMinutes, commitmentMinutes, maxDailyMinutes }) {
+function CapacityBar({
+  plannedMinutes,
+  commitmentMinutes,
+  maxDailyMinutes,
+  onOpenAutoSchedule,
+}) {
   const cap = Math.max(60, Number(maxDailyMinutes) || DAILY_CAPACITY_MINUTES)
   const ratio = Math.min(plannedMinutes / cap, 1)
   const isFull = plannedMinutes > cap
@@ -366,6 +391,16 @@ function CapacityBar({ plannedMinutes, commitmentMinutes, maxDailyMinutes }) {
           That’s a full day. Moving one thing to tomorrow is a smart call, not a failure.
         </p>
       )}
+      {onOpenAutoSchedule && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-block"
+          style={{ marginTop: 'var(--space-2)' }}
+          onClick={onOpenAutoSchedule}
+        >
+          <span aria-hidden="true">✨</span> Auto-schedule free time
+        </button>
+      )}
     </section>
   )
 }
@@ -373,11 +408,26 @@ function CapacityBar({ plannedMinutes, commitmentMinutes, maxDailyMinutes }) {
 function TaskBadges({ task, spaces, now, onShareRequest }) {
   const carried = isCarriedOver(task, now)
   const dueLabel = formatDue(task.dueAt, task.hasTime, now)
+  const isMaybe = task.certainty === 'maybe'
+  const schedStart = task.scheduledStart ? new Date(task.scheduledStart) : null
+  const schedEnd = task.scheduledEnd ? new Date(task.scheduledEnd) : null
+  const scheduledSlotLabel =
+    schedStart &&
+    schedEnd &&
+    !Number.isNaN(schedStart.getTime()) &&
+    !Number.isNaN(schedEnd.getTime())
+      ? `${isSameDay(schedStart, now) ? '' : `${formatDue(schedStart, false, now)} · `}${formatTime(schedStart)} – ${formatTime(schedEnd)}`
+      : null
   return (
     <div className="badge-row badge-row-align">
       {task.status === 'started' && (
         <span className="badge badge-started">
           <span aria-hidden="true">▶</span> In progress
+        </span>
+      )}
+      {scheduledSlotLabel && (
+        <span className="badge badge-confirmed">
+          <span aria-hidden="true">🕒</span> {scheduledSlotLabel}
         </span>
       )}
       {carried && (
@@ -405,6 +455,10 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
         spaces={spaces}
         onClick={() => onShareRequest?.(task.id)}
       />
+      <span className={`badge ${isMaybe ? 'badge-maybe' : 'badge-confirmed'}`}>
+        <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
+        {isMaybe ? 'Maybe' : 'Confirmed'}
+      </span>
     </div>
   )
 }
@@ -453,11 +507,11 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
         </button>
         <button
           type="button"
-          className={`btn btn-certainty ${isMaybe ? 'is-maybe' : 'is-confirmed'}`}
+          className={`btn btn-certainty ${isMaybe ? 'is-confirmed' : 'is-maybe'}`}
           onClick={() => actions.toggleCertainty(task.id)}
-          aria-label={isMaybe ? 'Maybe — tap to mark as confirmed' : 'Confirmed — tap to mark as maybe'}
+          aria-label={isMaybe ? 'Currently Maybe — tap to confirm' : 'Currently Confirmed — tap to mark as maybe'}
         >
-          <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span> {isMaybe ? 'Maybe' : 'Confirmed'}
+          <span aria-hidden="true">{isMaybe ? '✓' : '?'}</span> {isMaybe ? 'Confirm' : 'Mark Maybe'}
         </button>
       </div>
       <div className="task-secondary">
@@ -488,6 +542,15 @@ function SuggestedCard({
   onShareRequest,
 }) {
   const nextUnfinishedStep = subtasks.find((step) => !step.completed)
+  const hasCompletedCustomStep = subtasks.some(
+    (step) => step.origin !== 'system' && step.completed,
+  )
+  const starterCopy =
+    task.starterStepText && !hasCompletedCustomStep
+      ? task.starterStepText
+      : nextUnfinishedStep
+        ? nextUnfinishedStep.title
+        : starterStepFor(task.title)
   return (
     <section className="card card-suggested" aria-labelledby="suggested-title">
       <p className="eyebrow">
@@ -509,8 +572,7 @@ function SuggestedCard({
           {STARTER_MINUTES}m
         </span>
         <p>
-          <strong>{STARTER_MINUTES}-minute starter:</strong>{' '}
-          {nextUnfinishedStep ? nextUnfinishedStep.title : starterStepFor(task.title)}
+          <strong>{STARTER_MINUTES}-minute starter:</strong> {starterCopy}
         </p>
       </div>
 
@@ -552,7 +614,7 @@ function TaskRow({
   )
 }
 
-function EmptyState({ doneToday, upcomingCount, onAdd }) {
+function EmptyState({ doneToday, upcomingCount, onAdd, onOpenAutoSchedule }) {
   const wrappedUp = doneToday > 0
   return (
     <section className="card empty-state" aria-labelledby="today-empty-title">
@@ -572,9 +634,16 @@ function EmptyState({ doneToday, upcomingCount, onAdd }) {
           {upcomingCount} {upcomingCount === 1 ? 'thing is' : 'things are'} planned for later days.
         </p>
       )}
-      <button type="button" className="btn btn-primary" onClick={onAdd}>
-        <span aria-hidden="true">+</span> Add a task
-      </button>
+      <div className="notice-actions" style={{ justifyContent: 'center' }}>
+        <button type="button" className="btn btn-primary" onClick={onAdd}>
+          <span aria-hidden="true">+</span> Add a task
+        </button>
+        {onOpenAutoSchedule && (
+          <button type="button" className="btn btn-secondary" onClick={onOpenAutoSchedule}>
+            <span aria-hidden="true">✨</span> Auto-schedule free time
+          </button>
+        )}
+      </div>
     </section>
   )
 }

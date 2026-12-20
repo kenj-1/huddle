@@ -1,3 +1,4 @@
+import { normalizeTaskCategory } from './categoryMemory.js'
 import { addDays, isSameDay, normalizeClockTime, startOfDay } from './dates.js'
 import { normalizeShare } from './spaceModel.js'
 
@@ -31,10 +32,12 @@ export function isUuid(value) {
 
 export function createLocalTask({
   title,
+  category = null,
   dueAt = null,
   hasTime = false,
   course = null,
   notes = '',
+  starterStepText = '',
   estimatedMinutes = DEFAULT_ESTIMATE_MINUTES,
   certainty = 'confirmed',
   visibility = 'private',
@@ -44,14 +47,18 @@ export function createLocalTask({
 }) {
   const stamp = new Date().toISOString()
   const cleanCourse = typeof course === 'string' && course.trim() ? course.trim() : null
+  const cleanCategory = category ? normalizeTaskCategory(category, null) : null
+  const cleanStarter = typeof starterStepText === 'string' ? starterStepText.trim() : ''
   const share = normalizeShare({ visibility, sharedSpaceId })
   return {
     id: newId(),
     title: String(title || '').trim() || 'Untitled task',
+    category: cleanCategory,
     dueAt,
     hasTime: Boolean(hasTime),
     course: cleanCourse,
     notes: typeof notes === 'string' ? notes.trim() : '',
+    starterStepText: cleanStarter,
     estimatedMinutes: Number(estimatedMinutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: 'open',
@@ -85,13 +92,21 @@ export function normalizeRemoteTask(row) {
     hasTime = !Number.isNaN(due.getTime()) && (due.getHours() !== 0 || due.getMinutes() !== 0)
   }
   const rawCourse = row.course_or_subject ?? row.course_or_tag ?? row.course ?? null
+  const cleanCategory = row.category ? normalizeTaskCategory(row.category, null) : null
   return {
     id: String(row.id),
     title: row.title || 'Untitled task',
+    category: cleanCategory,
     dueAt: dueValue,
     hasTime,
     course: typeof rawCourse === 'string' && rawCourse.trim() ? rawCourse.trim() : null,
     notes: typeof row.notes === 'string' ? row.notes : typeof row.description === 'string' ? row.description : '',
+    starterStepText:
+      typeof row.starter_step_text === 'string'
+        ? row.starter_step_text.trim()
+        : typeof row.starterStepText === 'string'
+          ? row.starterStepText.trim()
+          : '',
     estimatedMinutes: Number(row.estimated_minutes) || DEFAULT_ESTIMATE_MINUTES,
     certainty: row.certainty === 'maybe' ? 'maybe' : 'confirmed',
     status: mapStatus(row.status),
@@ -113,14 +128,19 @@ export function normalizeRemoteTask(row) {
  */
 export function toRemoteTaskRow(task, userId) {
   const cleanCourse = typeof task.course === 'string' && task.course.trim() ? task.course.trim() : null
+  const cleanCategory = task.category ? normalizeTaskCategory(task.category, null) : null
   const share = normalizeShare(task)
-  return {
+  const row = {
     id: isUuid(task.id) ? task.id : newId(),
     owner_id: userId,
     title: task.title,
     course_or_subject: cleanCourse,
     course_or_tag: cleanCourse,
     notes: task.notes || null,
+    starter_step_text:
+      typeof task.starterStepText === 'string' && task.starterStepText.trim()
+        ? task.starterStepText.trim()
+        : null,
     due_at: task.dueAt || null,
     due_date: task.dueAt || null,
     has_time: Boolean(task.hasTime),
@@ -134,15 +154,25 @@ export function toRemoteTaskRow(task, userId) {
     completed_at: task.completedAt || null,
     updated_at: task.updatedAt || new Date().toISOString(),
   }
+  if (cleanCategory) {
+    row.category = cleanCategory
+  }
+  return row
 }
 
 /** Remote rows win unless the item has un-synced local changes; local-only items are kept. */
 export function mergeEntities(localItems, remoteItems, pendingIds = new Set()) {
   const localById = new Map(localItems.map((item) => [item.id, item]))
   const remoteIds = new Set(remoteItems.map((item) => item.id))
-  const merged = remoteItems.map((remote) =>
-    pendingIds.has(remote.id) && localById.has(remote.id) ? localById.get(remote.id) : remote,
-  )
+  const merged = remoteItems.map((remote) => {
+    const local = localById.get(remote.id)
+    if (pendingIds.has(remote.id) && local) return local
+    // Preserve optional local `category` when `public.tasks` doesn't store a `category` column yet.
+    if (local && remote.category === null && local.category) {
+      return { ...remote, category: local.category }
+    }
+    return remote
+  })
   const localOnly = localItems.filter(
     (item) => !remoteIds.has(item.id) && (item.localOnly || pendingIds.has(item.id)),
   )
@@ -359,10 +389,23 @@ export function isCarriedOver(task, now = new Date()) {
   return !Number.isNaN(due.getTime()) && due < startOfDay(now)
 }
 
+function todaySortTimestamp(task) {
+  if (task.scheduledStart) {
+    const sched = new Date(task.scheduledStart)
+    if (!Number.isNaN(sched.getTime())) return sched.getTime()
+  }
+  if (task.hasTime && task.dueAt) {
+    const due = new Date(task.dueAt)
+    if (!Number.isNaN(due.getTime())) return due.getTime()
+  }
+  return null
+}
+
 function compareDueToday(a, b) {
-  if (a.hasTime && b.hasTime) return new Date(a.dueAt) - new Date(b.dueAt)
-  if (a.hasTime) return -1
-  if (b.hasTime) return 1
+  const aTs = todaySortTimestamp(a)
+  const bTs = todaySortTimestamp(b)
+  if (aTs !== null && bTs !== null && aTs !== bTs) return aTs - bTs
+  if ((aTs !== null) !== (bTs !== null)) return aTs !== null ? -1 : 1
   if (a.certainty !== b.certainty) return a.certainty === 'maybe' ? 1 : -1
   return String(a.createdAt).localeCompare(String(b.createdAt))
 }
@@ -383,8 +426,13 @@ export function buildTodayPlan(tasks, now = new Date()) {
       continue
     }
     if (task.status === 'dropped') continue
+    const sched = task.scheduledStart ? new Date(task.scheduledStart) : null
+    const isScheduledToday =
+      sched && !Number.isNaN(sched.getTime()) && sched >= todayStart && sched < tomorrowStart
+
     const due = task.dueAt ? new Date(task.dueAt) : null
-    if (!due || Number.isNaN(due.getTime())) anytime.push(task)
+    if (isScheduledToday) dueToday.push(task)
+    else if (!due || Number.isNaN(due.getTime())) anytime.push(task)
     else if (due < todayStart) carried.push(task)
     else if (due < tomorrowStart) dueToday.push(task)
     else upcomingCount += 1
