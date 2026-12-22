@@ -112,6 +112,9 @@ export const DEFAULT_PROFILE = {
   quietHoursEnabled: true,
   quietHoursStart: '22:00',
   quietHoursEnd: '08:00',
+  remindersEnabled: false,
+  dailyNudgeCap: 3,
+  dailySummaryTime: '08:30',
   defaultLandingView: 'today',
 }
 
@@ -180,6 +183,17 @@ export function normalizeProfile(raw = {}) {
       raw.quietHoursEnd ?? raw.quiet_hours_end,
       DEFAULT_PROFILE.quietHoursEnd,
     ),
+    remindersEnabled:
+      typeof (raw.remindersEnabled ?? raw.reminders_enabled) === 'boolean'
+        ? Boolean(raw.remindersEnabled ?? raw.reminders_enabled)
+        : DEFAULT_PROFILE.remindersEnabled,
+    dailyNudgeCap: [1, 2, 3, 5].includes(Number(raw.dailyNudgeCap ?? raw.daily_nudge_cap))
+      ? Number(raw.dailyNudgeCap ?? raw.daily_nudge_cap)
+      : DEFAULT_PROFILE.dailyNudgeCap,
+    dailySummaryTime: normalizeClockTime(
+      raw.dailySummaryTime ?? raw.daily_summary_time,
+      DEFAULT_PROFILE.dailySummaryTime,
+    ),
     defaultLandingView: validLandingView(raw.defaultLandingView ?? raw.default_landing_view),
   }
 }
@@ -204,6 +218,9 @@ export function toRemoteProfileRow(profile) {
     quiet_hours_enabled: clean.quietHoursEnabled,
     quiet_hours_start: clean.quietHoursStart,
     quiet_hours_end: clean.quietHoursEnd,
+    reminders_enabled: clean.remindersEnabled,
+    daily_nudge_cap: clean.dailyNudgeCap,
+    daily_summary_time: clean.dailySummaryTime,
     default_landing_view: clean.defaultLandingView,
     updated_at: new Date().toISOString(),
   }

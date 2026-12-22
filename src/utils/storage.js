@@ -21,6 +21,7 @@ export const STORAGE_KEYS = {
   aiParseQueue: 'huddle.aiParseQueue.v1',
   smartPasteDraft: 'huddle.smartPasteDraft.v1',
   categoryMemoryPrefix: 'huddle.categoryMemory.v1',
+  reminderHistoryPrefix: 'huddle.reminderHistory.v1',
 }
 
 export function readJSON(key, fallback) {

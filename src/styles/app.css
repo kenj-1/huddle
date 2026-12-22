@@ -1621,6 +1621,84 @@ textarea.text-input {
   font-weight: 650;
 }
 
+/* ---------- Opt-In Gentle Reminders & Summary Preview (WBS 3.2.1) ---------- */
+.reminder-banner {
+  margin: var(--space-2) var(--space-4) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+  animation: huddle-rise-in var(--dur-base) var(--ease-out);
+}
+
+.reminder-banner-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.reminder-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.reminder-banner-eyebrow {
+  margin: 0 0 2px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
+.reminder-banner-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.reminder-banner-body {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.reminder-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.summary-preview-card {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+}
+
+.summary-preview-title {
+  margin: 0 0 4px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-primary-text);
+}
+
+.summary-preview-body {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+}
+
+.summary-preview-meta {
+  margin: 6px 0 0;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
 /* ---------- Segmented count badge ---------- */
 .segmented-count {
   display: inline-grid;
