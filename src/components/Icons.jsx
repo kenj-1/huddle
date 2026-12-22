@@ -139,6 +139,24 @@ export function BookIcon({ className = 'ui-icon' }) {
   )
 }
 
+export function DownloadIcon({ className = 'ui-icon' }) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 4v10.5M8 10.8l4 4 4-4" />
+      <path d="M4.5 16.5v2A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-2" />
+    </svg>
+  )
+}
+
+export function IosShareIcon({ className = 'ui-icon' }) {
+  return (
+    <svg {...baseProps} className={className}>
+      <path d="M12 15V4M8.2 7.8L12 4l3.8 3.8" />
+      <path d="M6.5 11.5H6A1.5 1.5 0 0 0 4.5 13v6A1.5 1.5 0 0 0 6 20.5h12a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 18 11.5h-.5" />
+    </svg>
+  )
+}
+
 export function VisibilityIcon({ tone = 'private', className = 'ui-icon' }) {
   if (tone === 'details') return <UsersIcon className={className} />
   if (tone === 'busy' || tone === 'busy_only') return <ClockIcon className={className} />

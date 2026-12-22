@@ -4,6 +4,7 @@ import {
   CheckIcon,
   CloseIcon,
   CloudIcon,
+  DownloadIcon,
   UsersIcon,
   VisibilityIcon,
 } from '../components/Icons'
@@ -100,6 +101,7 @@ export default function SettingsScreen({
   onRefreshSpaces,
   onUpdateProfile,
   onOpenAuth,
+  onOpenAbout,
   onSignOut,
 }) {
   const [activeSection, setActiveSection] = useState(
@@ -1213,6 +1215,29 @@ export default function SettingsScreen({
                     </div>
                   )}
                 </section>
+
+                {/* About, Install Huddle & Releases (WBS 3.5.2) */}
+                {onOpenAbout && (
+                  <section className="card section" aria-labelledby={`${baseId}-about-install`}>
+                    <div className="switch-row">
+                      <div className="switch-copy">
+                        <h2 id={`${baseId}-about-install`} className="switch-title">
+                          About & Install Huddle
+                        </h2>
+                        <p className="switch-desc">
+                          Device install guide (Android, iOS Safari & Desktop) and v{appVersion} release notes.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={onOpenAbout}
+                      >
+                        <DownloadIcon /> Guide
+                      </button>
+                    </div>
+                  </section>
+                )}
               </>
             )}
           </>
@@ -1899,9 +1924,20 @@ export default function SettingsScreen({
         )}
 
         <footer className="app-footer">
-          <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
-            <span aria-hidden="true">●</span> Huddle v{appVersion}
-          </span>
+          {onOpenAbout ? (
+            <button
+              type="button"
+              className="version-badge version-badge-btn"
+              onClick={onOpenAbout}
+              aria-label={`About, Install & Releases — Huddle version ${appVersion}`}
+            >
+              <span aria-hidden="true">●</span> About & Install · v{appVersion}
+            </button>
+          ) : (
+            <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
+              <span aria-hidden="true">●</span> Huddle v{appVersion}
+            </span>
+          )}
         </footer>
       </div>
 
