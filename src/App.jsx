@@ -5,6 +5,7 @@ import AuthSheet from './components/AuthSheet'
 import AutoScheduleSheet from './components/AutoScheduleSheet'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
+import ReminderBanner from './components/ReminderBanner'
 import SmartPasteSheet from './components/SmartPasteSheet'
 import UndoToast from './components/UndoToast'
 import { useAiParseQueue } from './hooks/useAiParseQueue'
@@ -76,6 +77,17 @@ import {
 } from './utils/durationCalibration'
 import { addDays, startOfDay } from './utils/dates'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
+import {
+  canSendNotification,
+  clearReminderHistory,
+  formatReminderCopy,
+  isInQuietOrBusyWindow,
+  readReminderHistory,
+  recordReminderDismissed,
+  recordReminderSent,
+  setReminderHistoryUser,
+  tryShowLocalNotification,
+} from './utils/reminderPolicy'
 import {
   cleanInviteCode,
   describeShare,
@@ -212,6 +224,7 @@ export default function App() {
   const [dismissedBanner, setDismissedBanner] = useState(() =>
     readJSON(STORAGE_KEYS.dismissedBanner, ''),
   )
+  const [activeReminderTaskId, setActiveReminderTaskId] = useState(null)
   const [checkingMaintenance, setCheckingMaintenance] = useState(false)
   const [queueSnapshot, setQueueSnapshot] = useState(() => ({
     pending: getPendingCount(),
@@ -233,6 +246,7 @@ export default function App() {
     userRef.current = user
     setSpaceSessionUser(user)
     setCategoryMemoryUser(user)
+    setReminderHistoryUser(user)
     setDurationCalibrationUser(user)
     setMutationQueueUser(user?.id ?? null)
   }, [user])
@@ -243,6 +257,31 @@ export default function App() {
     const timer = window.setTimeout(() => setCalibrationPrompt(null), 9000)
     return () => window.clearTimeout(timer)
   }, [calibrationPrompt?.id])
+
+  // Opt-in gentle reminder check (never fires without explicit opt-in or during quiet/busy hours).
+  useEffect(() => {
+    if (!profile.remindersEnabled || profile.roughnessLevel === 0) return undefined
+    const timer = window.setTimeout(() => {
+      const now = new Date()
+      if (isInQuietOrBusyWindow(now, profile, commitments, tasks)) return
+      const history = readReminderHistory()
+      const candidate = tasks.find((task) =>
+        canSendNotification({
+          task,
+          history,
+          maxDaily: profile.dailyNudgeCap,
+          profileRoughness: profile.roughnessLevel,
+          now,
+        }),
+      )
+      if (!candidate) return
+      recordReminderSent(candidate.id, now)
+      setActiveReminderTaskId(candidate.id)
+      const copy = formatReminderCopy(candidate)
+      tryShowLocalNotification(copy.title, copy.body, `huddle-task-${candidate.id}`)
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [profile, tasks, commitments])
 
   // Subscribe to mutationQueue status & install automatic online/load flush (zero polling).
   useEffect(() => {
@@ -768,9 +807,12 @@ export default function App() {
     const signedOutUid = user?.id ?? null
     await signOutUser().catch(() => null)
     clearCategoryMemory(signedOutUid)
+    clearReminderHistory(signedOutUid)
     clearDurationCalibration(signedOutUid)
     clearMutationQueue()
     setCategoryMemoryUser(null)
+    setReminderHistoryUser(null)
+    setActiveReminderTaskId(null)
     setDurationCalibrationUser(null)
     setMutationQueueUser(null)
     setSpaceSessionUser(null)
@@ -1664,6 +1706,48 @@ export default function App() {
         </div>
       )}
 
+      {/* Subtle opt-in transition reminder card (WBS 3.2.1) */}
+      {(() => {
+        const reminderTask =
+          profile.remindersEnabled && activeReminderTaskId
+            ? tasks.find(
+                (t) =>
+                  t.id === activeReminderTaskId &&
+                  t.status !== 'done' &&
+                  t.status !== 'dropped',
+              ) ?? null
+            : null
+        if (!reminderTask) return null
+        return (
+          <ReminderBanner
+            task={reminderTask}
+            onStart={(task) => {
+              setActiveReminderTaskId(null)
+              taskActions.start(task.id)
+            }}
+            onMoveLater={(task) => {
+              setActiveReminderTaskId(null)
+              handleShiftTaskToTomorrow(task.id)
+            }}
+            onDrop={(task) => {
+              setActiveReminderTaskId(null)
+              taskActions.drop(task.id)
+            }}
+            onDismiss={(task) => {
+              setActiveReminderTaskId(null)
+              recordReminderDismissed(task.id)
+              setTasks((current) =>
+                current.map((t) =>
+                  t.id === task.id
+                    ? { ...t, ignoredPingCount: (Number(t.ignoredPingCount) || 0) + 1 }
+                    : t,
+                ),
+              )
+            }}
+          />
+        )
+      })()}
+
       {/* Calm, non-blocking background AI parse status banner (WBS 2.2.1) */}
       {!smartPasteModal.open && !reviewDraftId && aiQueue.primaryDraft && (
         <AiParseBanner
@@ -1895,6 +1979,8 @@ export default function App() {
           spaces={spaces}
           spacesStatus={spacesState.status}
           spacesError={spacesState.error}
+          tasks={tasks}
+          commitments={commitments}
           spaceActions={spaceActions}
           onShowToast={showUndo}
           onClose={closeSettings}

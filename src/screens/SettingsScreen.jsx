@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import CreateSpaceSheet from '../components/CreateSpaceSheet'
 import JoinSpaceSheet from '../components/JoinSpaceSheet'
+import TimeInput from '../components/TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { getSpaceRoster } from '../services/spaceService'
 import { formatClockTime, formatMinutes } from '../utils/dates'
+import {
+  buildDailySummary,
+  DAILY_NUDGE_CAP_OPTIONS,
+  tryShowLocalNotification,
+} from '../utils/reminderPolicy'
 import {
   activeVibeId,
   LANDING_VIEW_OPTIONS,
@@ -78,6 +84,8 @@ export default function SettingsScreen({
   spaces = [],
   spacesStatus = 'ready',
   spacesError = null,
+  tasks = [],
+  commitments = [],
   spaceActions,
   onShowToast,
   onClose,
@@ -115,6 +123,12 @@ export default function SettingsScreen({
   const [busyAction, setBusyAction] = useState(null)
   const [dangerModal, setDangerModal] = useState(null) // null | { kind: 'leave' | 'delete' | 'remove_member', space, member? }
   const [rosterBySpace, setRosterBySpace] = useState({})
+  const [summaryPreview, setSummaryPreview] = useState(null)
+  const [notifStatus, setNotifStatus] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported',
+  )
 
   const closeBtnRef = useRef(null)
   const baseId = useId()
@@ -856,7 +870,7 @@ export default function SettingsScreen({
                   )}
                 </section>
 
-                {/* Accordion 2: Quiet Hours */}
+                {/* Accordion 2: Gentle Reminders & Quiet Hours (WBS 3.2.1) */}
                 <section className="accordion" aria-labelledby={`${baseId}-acc-quiet`}>
                   <button
                     type="button"
@@ -867,11 +881,11 @@ export default function SettingsScreen({
                     onClick={() => toggleMyPlaceAccordion('quietHours')}
                   >
                     <div>
-                      <p className="accordion-title">Quiet Hours</p>
+                      <p className="accordion-title">Gentle Reminders & Quiet Hours</p>
                       <p className="accordion-summary">
-                        {profile.quietHoursEnabled
-                          ? `On · ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`
-                          : 'Off · Reminders follow roughness level'}
+                        {profile.remindersEnabled
+                          ? `On · Max ${profile.dailyNudgeCap}/day · Quiet ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`
+                          : `Off (opt-in) · Quiet ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`}
                       </p>
                     </div>
                     <span className="qa-chevron" aria-hidden="true">
@@ -883,11 +897,59 @@ export default function SettingsScreen({
                     <div id={`${baseId}-panel-quiet`} className="accordion-panel">
                       <div className="switch-row">
                         <div className="switch-copy">
+                          <p id={`${baseId}-reminders-switch`} className="switch-title">
+                            Enable gentle reminders
+                          </p>
+                          <p className="switch-desc">
+                            {notifStatus === 'unsupported'
+                              ? 'In-app reminders only (this browser does not support notifications).'
+                              : notifStatus === 'denied'
+                                ? 'Browser notifications are blocked — in-app check-ins still work calmly.'
+                                : 'Opt-in only. Requests browser notification permission when turned on.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="switch-btn"
+                          aria-checked={Boolean(profile.remindersEnabled)}
+                          aria-labelledby={`${baseId}-reminders-switch`}
+                          onClick={async () => {
+                            const nextEnabled = !profile.remindersEnabled
+                            if (
+                              nextEnabled &&
+                              typeof window !== 'undefined' &&
+                              'Notification' in window &&
+                              Notification.permission === 'default'
+                            ) {
+                              try {
+                                const result = await Notification.requestPermission()
+                                setNotifStatus(result)
+                              } catch {
+                                setNotifStatus('denied')
+                              }
+                            }
+                            onUpdateProfile(
+                              { remindersEnabled: nextEnabled },
+                              nextEnabled
+                                ? 'Gentle reminders turned on.'
+                                : 'Gentle reminders turned off.',
+                            )
+                          }}
+                        >
+                          <span className="switch-track" aria-hidden="true">
+                            <span className="switch-thumb" />
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="switch-row">
+                        <div className="switch-copy">
                           <p id={`${baseId}-quiet-switch`} className="switch-title">
                             Pause reminders during Quiet Hours
                           </p>
                           <p className="switch-desc">
-                            Protects rest and late-night downtime automatically.
+                            Protects rest, sleep, active classes, and study blocks automatically.
                           </p>
                         </div>
                         <button
@@ -914,43 +976,115 @@ export default function SettingsScreen({
                       <div className="two-col">
                         <div>
                           <label className="field-label" htmlFor={`${baseId}-quiet-start`}>
-                            Starts at
+                            Quiet starts
                           </label>
-                          <input
+                          <TimeInput
                             id={`${baseId}-quiet-start`}
-                            className="text-input"
-                            type="time"
                             value={profile.quietHoursStart}
                             disabled={!profile.quietHoursEnabled}
-                            onChange={(event) =>
-                              event.target.value &&
+                            ariaLabel="Quiet hours start"
+                            onChange={(nextStart) =>
                               onUpdateProfile(
-                                { quietHoursStart: event.target.value },
-                                `Quiet Hours start set to ${formatClockTime(event.target.value)}.`,
+                                { quietHoursStart: nextStart },
+                                `Quiet Hours start set to ${formatClockTime(nextStart)}.`,
                               )
                             }
                           />
                         </div>
                         <div>
                           <label className="field-label" htmlFor={`${baseId}-quiet-end`}>
-                            Ends at
+                            Quiet ends
                           </label>
-                          <input
+                          <TimeInput
                             id={`${baseId}-quiet-end`}
-                            className="text-input"
-                            type="time"
                             value={profile.quietHoursEnd}
                             disabled={!profile.quietHoursEnabled}
-                            onChange={(event) =>
-                              event.target.value &&
+                            ariaLabel="Quiet hours end"
+                            onChange={(nextEnd) =>
                               onUpdateProfile(
-                                { quietHoursEnd: event.target.value },
-                                `Quiet Hours end set to ${formatClockTime(event.target.value)}.`,
+                                { quietHoursEnd: nextEnd },
+                                `Quiet Hours end set to ${formatClockTime(nextEnd)}.`,
                               )
                             }
                           />
                         </div>
                       </div>
+
+                      <fieldset className="option-group">
+                        <legend>Daily nudge cap (anti-nag)</legend>
+                        <div className="option-list">
+                          {DAILY_NUDGE_CAP_OPTIONS.map((cap) => (
+                            <button
+                              key={cap}
+                              type="button"
+                              className="option-btn"
+                              aria-pressed={Number(profile.dailyNudgeCap) === cap}
+                              onClick={() =>
+                                onUpdateProfile(
+                                  { dailyNudgeCap: cap },
+                                  `Daily nudge cap set to ${cap}/day.`,
+                                )
+                              }
+                            >
+                              {cap}/day
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <div>
+                        <label className="field-label" htmlFor={`${baseId}-summary-time`}>
+                          Daily summary time
+                        </label>
+                        <TimeInput
+                          id={`${baseId}-summary-time`}
+                          value={profile.dailySummaryTime || '08:30'}
+                          ariaLabel="Daily summary time"
+                          onChange={(nextTime) =>
+                            onUpdateProfile(
+                              { dailySummaryTime: nextTime },
+                              `Daily summary time set to ${formatClockTime(nextTime)}.`,
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm btn-block"
+                          onClick={() => {
+                            const preview = buildDailySummary(
+                              tasks,
+                              commitments,
+                              new Date(),
+                              profile.maxDailyWorkloadMinutes,
+                            )
+                            setSummaryPreview(preview)
+                            if (profile.remindersEnabled && notifStatus === 'granted') {
+                              tryShowLocalNotification(
+                                'Your calm daily summary',
+                                preview.message,
+                                'huddle-daily-summary-preview',
+                              )
+                            }
+                          }}
+                        >
+                          Preview today&apos;s summary
+                        </button>
+                      </div>
+
+                      {summaryPreview && (
+                        <div className="summary-preview-card" role="status" aria-live="polite">
+                          <p className="summary-preview-title">
+                            <span aria-hidden="true">☀️</span> Today&apos;s summary
+                          </p>
+                          <p className="summary-preview-body">{summaryPreview.message}</p>
+                          <p className="summary-preview-meta">
+                            Next anchor: {summaryPreview.nextAnchor}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
