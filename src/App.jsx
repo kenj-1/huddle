@@ -9,6 +9,7 @@ import QuickAddSheet from './components/QuickAddSheet'
 import ReminderBanner from './components/ReminderBanner'
 import SmartPasteSheet from './components/SmartPasteSheet'
 import UndoToast from './components/UndoToast'
+import WelcomeLandingView from './components/WelcomeLandingView'
 import { useAiParseQueue } from './hooks/useAiParseQueue'
 import { hasActiveOverlay, replaceOverlayInHistory } from './hooks/useBackToClose'
 import HubScreen from './screens/HubScreen'
@@ -193,9 +194,16 @@ export default function App() {
   const [spaces, setSpaces] = useState(() => readSpacesCache(null))
   const [spacesState, setSpacesState] = useState({ status: 'ready', error: null })
   const [user, setUser] = useState(null)
+  const [authResolved, setAuthResolved] = useState(() => !canReachCloud())
   const [localPreviewDismissed, setLocalPreviewDismissed] = useState(() =>
     Boolean(readJSON(STORAGE_KEYS.localPreview, false)),
   )
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() =>
+    Boolean(
+      readJSON(STORAGE_KEYS.welcomeSeen, false) || readJSON(STORAGE_KEYS.localPreview, false),
+    ),
+  )
+  const [aboutModalOpen, setAboutModalOpen] = useState(false)
 
   const [loadState, setLoadState] = useState(() => ({
     status:
@@ -371,6 +379,7 @@ export default function App() {
           explicitUser !== undefined ? explicitUser : await withTimeout(getSessionUser())
         setSpaceSessionUser(sessionUser)
         setUser(sessionUser)
+        setAuthResolved(true)
 
         const config = await withTimeout(fetchAppConfig()).catch(() => null)
         if (config && Object.keys(config).length > 0) {
@@ -433,6 +442,7 @@ export default function App() {
           error: `${error?.message || 'Something went wrong.'} Your saved plan on this device is safe.`,
         })
       } finally {
+        setAuthResolved(true)
         syncingRef.current = false
       }
     },
@@ -761,8 +771,11 @@ export default function App() {
   const handleAuthenticated = async (signedUser, mode) => {
     setSpaceSessionUser(signedUser)
     setUser(signedUser)
+    setAuthResolved(true)
     setLocalPreviewDismissed(true)
+    setWelcomeDismissed(true)
     writeJSON(STORAGE_KEYS.localPreview, true)
+    writeJSON(STORAGE_KEYS.welcomeSeen, true)
     await syncFromCloud(signedUser)
 
     const pendingCode = cleanInviteCode(readJSON(STORAGE_KEYS.pendingJoin, ''))
@@ -801,7 +814,9 @@ export default function App() {
 
   const handleContinueLocal = () => {
     setLocalPreviewDismissed(true)
+    setWelcomeDismissed(true)
     writeJSON(STORAGE_KEYS.localPreview, true)
+    writeJSON(STORAGE_KEYS.welcomeSeen, true)
   }
 
   const handleSignOut = async () => {
@@ -1476,9 +1491,19 @@ export default function App() {
   }, [])
   const closeQuickAdd = useCallback(() => setQuickAddModal({ open: false, prefill: null }), [])
 
+  const showUnauthenticatedWelcome =
+    authResolved &&
+    !user &&
+    !welcomeDismissed &&
+    !localPreviewDismissed &&
+    tasks.length === 0 &&
+    commitments.length === 0 &&
+    !joinPrompt.open
+
   // Light desktop keyboard shortcuts: `q` / `n` opens Quick Add when no form field or modal is active.
   useEffect(() => {
     const handleGlobalKeyDown = (event) => {
+      if (showUnauthenticatedWelcome || aboutModalOpen) return
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target
       if (
@@ -1495,7 +1520,7 @@ export default function App() {
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [openQuickAdd, quickAddModal.open])
+  }, [openQuickAdd, quickAddModal.open, showUnauthenticatedWelcome, aboutModalOpen])
   const openSmartPaste = useCallback(
     (draftId = null) => setSmartPasteModal({ open: true, draftId }),
     [],
@@ -1620,6 +1645,32 @@ export default function App() {
           </span>
         </footer>
       </div>
+    )
+  }
+
+  if (showUnauthenticatedWelcome) {
+    return (
+      <>
+        <WelcomeLandingView
+          isModal={false}
+          user={null}
+          appVersion={appVersion}
+          canUseCloud={isNeonConfigured()}
+          onGetStarted={() => setAuthModal('signup')}
+          onSignIn={() => setAuthModal('signin')}
+          onContinueOffline={handleContinueLocal}
+          onShowToast={showUndo}
+        />
+        <UndoToast toast={toast} onDismiss={dismissToast} />
+        {authModal && (
+          <AuthSheet
+            initialMode={authModal}
+            onClose={closeAuth}
+            onAuthenticated={handleAuthenticated}
+            onContinueLocal={handleContinueLocal}
+          />
+        )}
+      </>
     )
   }
 
@@ -1943,9 +1994,14 @@ export default function App() {
         )}
 
         <footer className="app-footer">
-          <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
-            <span aria-hidden="true">●</span> Huddle v{appVersion}
-          </span>
+          <button
+            type="button"
+            className="version-badge version-badge-btn"
+            onClick={() => setAboutModalOpen(true)}
+            aria-label={`About, Install & Releases — Huddle version ${appVersion}`}
+          >
+            <span aria-hidden="true">●</span> About & Install · v{appVersion}
+          </button>
         </footer>
       </main>
       </div>
@@ -2105,7 +2161,22 @@ export default function App() {
           onRefreshSpaces={() => refreshSpaces()}
           onUpdateProfile={handleUpdateProfile}
           onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
+          onOpenAbout={() => setAboutModalOpen(true)}
           onSignOut={handleSignOut}
+        />
+      )}
+
+      {aboutModalOpen && (
+        <WelcomeLandingView
+          isModal
+          user={user}
+          appVersion={appVersion}
+          canUseCloud={isNeonConfigured()}
+          onGetStarted={() => setAuthModal('signup')}
+          onSignIn={() => setAuthModal('signin')}
+          onContinueOffline={handleContinueLocal}
+          onClose={() => setAboutModalOpen(false)}
+          onShowToast={showUndo}
         />
       )}
 
