@@ -9,7 +9,7 @@
  */
 import { THEME_OPTIONS } from './profileModel.js'
 
-export const SPACE_EMOJIS = ['👥', '📚', '🧪', '🎨', '⚽', '🎧', '🌿', '✨']
+export const SPACE_EMOJIS = ['', '👥', '📚', '🧪', '🎨', '⚽', '🎧', '🌿']
 export const SPACE_MEMBER_CAP_MIN = 2
 export const SPACE_MEMBER_CAP_MAX = 20
 export const SPACE_MEMBER_CAP_DEFAULT = 10
@@ -19,12 +19,12 @@ export const INVITE_CODE_LENGTH = 6
 export const SQUAD_HUB_PRESET = {
   id: 'squad_hub',
   label: 'Squad Hub',
-  emoji: '👥',
+  emoji: '',
   theme: 'slate',
   name: 'Squad Hub',
   defaultVisibility: 'busy_only',
   memberCap: SPACE_MEMBER_CAP_DEFAULT,
-  summary: 'Slate · 👥 · Busy Only · 10 members',
+  summary: 'Slate · Busy Only · 10 members',
 }
 
 /** Space-level default sharing (Private is per-item, never a space default). */
@@ -32,34 +32,34 @@ export const SPACE_VISIBILITY_OPTIONS = [
   {
     id: 'busy_only',
     label: 'Busy Only',
-    icon: '🕒',
+    tone: 'busy',
     hint: 'Friends see an anonymous “Busy” block — titles stay hidden.',
     smartDefault: true,
   },
   {
     id: 'details',
     label: 'Share Details',
-    icon: '👥',
+    tone: 'details',
     hint: 'Friends see title, time, and status.',
   },
 ]
 
 /** Per-item share choices shown in ShareVisibilitySheet. */
 export const SHARE_OPTIONS = [
-  { id: 'private', icon: '🔒', label: 'Private', hint: 'Only you — never shown in any Space.' },
+  { id: 'private', tone: 'private', label: 'Private', hint: 'Only you — never shown in any Space.' },
   {
     id: 'busy_only',
-    icon: '🕒',
+    tone: 'busy',
     label: 'Busy Only',
     hint: 'Friends see an anonymous “Busy” time block only. Title stays hidden.',
   },
-  { id: 'details', icon: '👥', label: 'Share Details', hint: 'Friends see the title, time, and status.' },
+  { id: 'details', tone: 'details', label: 'Share Details', hint: 'Friends see the title, time, and status.' },
 ]
 
 export const ROLE_META = {
-  creator: { id: 'creator', icon: '👑', label: 'Creator', tone: 'creator' },
-  admin: { id: 'admin', icon: '🛡️', label: 'Admin', tone: 'admin' },
-  member: { id: 'member', icon: '👤', label: 'Member', tone: 'member' },
+  creator: { id: 'creator', label: 'Creator', tone: 'creator' },
+  admin: { id: 'admin', label: 'Admin', tone: 'admin' },
+  member: { id: 'member', label: 'Member', tone: 'member' },
 }
 
 const ADMIN_ROLES = new Set(['admin', 'creator', 'owner', 'co_admin', 'coadmin'])
@@ -128,20 +128,19 @@ export function sameShare(a, b) {
 }
 
 /**
- * Multi-cue description for badges/pills: icon + text + tone (never color alone).
- * `🔒 Private`, `🕒 Busy · <Space>`, `👥 Shared · <Space>`.
+ * Multi-cue description for badges/pills: SVG tone + clear text label (never color alone).
+ * `Private`, `Busy · <Space>`, `Shared · <Space>`.
  */
 export function describeShare(share, spaces = []) {
   const { visibility, sharedSpaceId } = normalizeShare(share)
   if (visibility === 'private') {
-    return { tone: 'private', icon: '🔒', label: 'Private', spaceName: null, full: 'Private — only you' }
+    return { tone: 'private', label: 'Private', spaceName: null, full: 'Private — only you' }
   }
   const space = spaces.find((item) => item.id === sharedSpaceId)
   const spaceName = space?.name || 'Shared Space'
   if (visibility === 'details') {
     return {
       tone: 'details',
-      icon: '👥',
       label: `Shared · ${spaceName}`,
       spaceName,
       full: `Shared details with ${spaceName}`,
@@ -149,7 +148,6 @@ export function describeShare(share, spaces = []) {
   }
   return {
     tone: 'busy',
-    icon: '🕒',
     label: `Busy · ${spaceName}`,
     spaceName,
     full: `Busy block only in ${spaceName}`,

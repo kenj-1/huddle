@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CloseIcon, LockIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { isNeonConfigured } from '../services/neonClient'
 import { cleanInviteCode, INVITE_CODE_LENGTH, isValidInviteCode } from '../utils/spaceModel'
@@ -93,7 +94,7 @@ export default function JoinSpaceSheet({
             onClick={requestClose}
             aria-label="Close join space"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">
@@ -106,7 +107,7 @@ export default function JoinSpaceSheet({
           {needsAuth && (
             <div className="notice notice-offline" role="status">
               <span className="notice-icon" aria-hidden="true">
-                🔐
+                <LockIcon />
               </span>
               <div>
                 <p className="notice-title">Sign in to finish joining</p>
@@ -160,7 +161,7 @@ export default function JoinSpaceSheet({
               required
             />
             <p className="qa-hint">
-              🔒 Zero-spying guarantee: Space Admins cannot see your private tasks or Busy-Only task titles.
+              Zero-spying guarantee: Space Admins cannot see your private tasks or Busy-Only task titles.
             </p>
           </div>
 

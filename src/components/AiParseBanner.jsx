@@ -1,3 +1,5 @@
+import { CloseIcon, SparkIcon } from './Icons'
+
 /**
  * Calm, non-blocking top status pill/banner for Huddle's background AI Parse Queue (WBS 2.2.1).
  * - Visible across Today, My Planner, and Hub so students can keep navigating freely while `/api/parse` runs.
@@ -30,7 +32,7 @@ export default function AiParseBanner({
           onClick={() => onOpenSmartPaste?.(id)}
         >
           <span className="ai-banner-icon" aria-hidden="true">
-            ✨
+            <SparkIcon />
           </span>
           <span className="ai-banner-copy">
             <span className="ai-banner-title">{label}</span>
@@ -79,7 +81,7 @@ export default function AiParseBanner({
             onClick={() => (hasItems ? onOpenReview?.(id) : onOpenSmartPaste?.(id))}
           >
             <span className="ai-banner-icon" aria-hidden="true">
-              {hasItems ? '✨' : '💬'}
+              <SparkIcon />
             </span>
             <span className="ai-banner-copy">
               <span className="ai-banner-title">{title}</span>
@@ -95,7 +97,7 @@ export default function AiParseBanner({
             onClick={() => onDismissDraft?.(id)}
             aria-label="Dismiss extracted draft"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </div>
       </div>

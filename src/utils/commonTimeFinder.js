@@ -33,7 +33,7 @@ function normalizeMember(raw = {}, index = 0) {
       String(
         raw.displayName ?? raw.display_name ?? raw.name ?? raw.place_name ?? 'Member',
       ).trim() || 'Member',
-    emoji: String(raw.emoji ?? raw.plate_emoji ?? '🙂').trim() || '🙂',
+    emoji: String(raw.emoji ?? raw.plate_emoji ?? '').trim(),
     sleepStart: normalizeClockTime(raw.sleepStart ?? raw.sleep_start, DEFAULT_SLEEP_START),
     sleepEnd: normalizeClockTime(raw.sleepEnd ?? raw.sleep_end, DEFAULT_SLEEP_END),
   }
@@ -211,7 +211,7 @@ export function findCommonFreeWindows({
 } = {}) {
   const normalizedRoster = (Array.isArray(roster) && roster.length > 0
     ? roster
-    : [{ userId: 'me', displayName: 'You', emoji: '🌿' }]
+    : [{ userId: 'me', displayName: 'You', emoji: '' }]
   ).map(normalizeMember)
 
   let selectedMembers = normalizedRoster

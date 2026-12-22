@@ -14,12 +14,12 @@ import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from './storage.js'
 export const DEFAULT_TASK_CATEGORY = 'task'
 
 export const TASK_CATEGORIES = [
-  { id: 'study', label: 'Study', icon: '📖', cssVar: '--cat-study' },
-  { id: 'submit', label: 'Submit', icon: '📤', cssVar: '--cat-submit' },
-  { id: 'meeting', label: 'Meeting', icon: '🤝', cssVar: '--cat-meeting' },
-  { id: 'chore', label: 'Chore', icon: '🧹', cssVar: '--cat-chore' },
-  { id: 'task', label: 'To-do', icon: '☑️', cssVar: '--cat-task' },
-  { id: 'personal', label: 'Personal', icon: '🌿', cssVar: '--cat-personal' },
+  { id: 'study', label: 'Study', cssVar: '--cat-study' },
+  { id: 'submit', label: 'Submit', cssVar: '--cat-submit' },
+  { id: 'meeting', label: 'Meeting', cssVar: '--cat-meeting' },
+  { id: 'chore', label: 'Chore', cssVar: '--cat-chore' },
+  { id: 'task', label: 'To-do', cssVar: '--cat-task' },
+  { id: 'personal', label: 'Personal', cssVar: '--cat-personal' },
 ]
 
 const VALID_CATEGORY_IDS = new Set(TASK_CATEGORIES.map((item) => item.id))

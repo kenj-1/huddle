@@ -10,10 +10,10 @@ export const DEFAULT_COURSE = 'General'
 export const ENDOWED_STEP_TITLE = 'Plan captured'
 
 export const COMMITMENT_CATEGORIES = [
-  { id: 'class', label: 'Class', icon: '🎓' },
-  { id: 'shift', label: 'Shift', icon: '💼' },
-  { id: 'org', label: 'Org meeting', icon: '🤝' },
-  { id: 'other', label: 'Routine', icon: '📌' },
+  { id: 'class', label: 'Class' },
+  { id: 'shift', label: 'Shift' },
+  { id: 'org', label: 'Org meeting' },
+  { id: 'other', label: 'Routine' },
 ]
 
 /** Always returns a valid RFC4122 v4 UUID so local IDs work directly as Postgres UUID primary keys. */

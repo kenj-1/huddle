@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { CheckIcon, CloseIcon } from './Icons'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { combineDateAndTime, toDateInputValue, toTimeInputValue } from '../utils/dates'
@@ -22,6 +23,7 @@ export default function TaskDetailSheet({
   spaces = [],
   existingTasks = [],
   existingClasses = [],
+  inline = false,
   onClose,
   onSaveTask,
   onUpdateShare,
@@ -55,8 +57,9 @@ export default function TaskDetailSheet({
   const stepInputRef = useRef(null)
 
   const overlayKey = 'task-detail'
-  const requestClose = useBackToClose(true, onClose, overlayKey)
-  useOverlayBehavior(requestClose, stepInputRef, overlayKey)
+  const requestClose = useBackToClose(!inline, onClose, overlayKey)
+  useOverlayBehavior(requestClose, stepInputRef, overlayKey, !inline)
+  const handleClose = inline ? onClose : requestClose
 
   const progress = getSubtaskProgress(subtasks)
   const shareDescription = describeShare(share, spaces)
@@ -136,32 +139,34 @@ export default function TaskDetailSheet({
       starterStepText: starterStepText.trim(),
       notes: notes.trim(),
     })
-    requestClose()
+    if (!inline) requestClose()
   }
 
   const handleDrop = () => {
     onDropTask(task.id)
-    requestClose()
+    handleClose?.()
   }
 
-  return (
-    <div className="sheet-root">
-      <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
-      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className="sheet-handle" aria-hidden="true" />
-        <header className="sheet-header">
-          <h2 id={titleId} className="sheet-title">
-            Task & steps
-          </h2>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={requestClose}
-            aria-label="Close task details"
-          >
-            <span aria-hidden="true">✕</span>
-          </button>
-        </header>
+  const sheetBody = (
+    <>
+      {!inline && <div className="sheet-handle" aria-hidden="true" />}
+      <header className="sheet-header">
+        <h2 id={titleId} className="sheet-title">
+          Task & steps
+        </h2>
+        <button
+          type="button"
+          className="icon-btn close-with-kbd"
+          onClick={handleClose}
+          aria-label="Close task details"
+          title="Close (Esc)"
+        >
+          <kbd className="kbd-hint" aria-hidden="true">
+            Esc
+          </kbd>
+          <CloseIcon />
+        </button>
+      </header>
 
         {/* Single-record Hub Privacy Pill (WBS 2.1.2) */}
         <div className="detail-share-bar">
@@ -188,7 +193,7 @@ export default function TaskDetailSheet({
             <p className="switch-title">Break into small steps</p>
             {progress && (
               <span className="badge badge-confirmed">
-                <span aria-hidden="true">✓</span> {progress.label}
+                <CheckIcon /> {progress.label}
               </span>
             )}
           </div>
@@ -241,7 +246,7 @@ export default function TaskDetailSheet({
                     onClick={() => onDeleteSubtask(step.id)}
                     aria-label={`Remove step ${step.title}`}
                   >
-                    <span aria-hidden="true">✕</span>
+                    <CloseIcon />
                   </button>
                 </li>
               ))}
@@ -294,9 +299,7 @@ export default function TaskDetailSheet({
             {hasAnySuggestion && (
               <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
                 <div className="smart-suggest-head">
-                  <span className="smart-suggest-label">
-                    <span aria-hidden="true">✨</span> Based on your pattern
-                  </span>
+                  <span className="smart-suggest-label">Based on your pattern</span>
                   <button
                     type="button"
                     className="smart-suggest-dismiss"
@@ -305,7 +308,7 @@ export default function TaskDetailSheet({
                     }
                     aria-label="Dismiss suggestions"
                   >
-                    <span aria-hidden="true">✕</span>
+                    <CloseIcon />
                   </button>
                 </div>
 
@@ -320,7 +323,7 @@ export default function TaskDetailSheet({
                         setDismissedSuggestions((prev) => ({ ...prev, titles: true }))
                       }}
                     >
-                      <span aria-hidden="true">✨</span> {candidate}
+                      {candidate}
                     </button>
                   ))}
 
@@ -330,7 +333,7 @@ export default function TaskDetailSheet({
                       className="suggest-chip suggest-chip-accent"
                       onClick={handleApplyDescription}
                     >
-                      <span aria-hidden="true">📝</span> Apply description
+                      Apply description
                     </button>
                   )}
 
@@ -496,7 +499,7 @@ export default function TaskDetailSheet({
                 aria-pressed={certainty === 'confirmed'}
                 onClick={() => setCertainty('confirmed')}
               >
-                ✓ Confirmed
+                Confirmed
               </button>
               <button
                 type="button"
@@ -504,7 +507,7 @@ export default function TaskDetailSheet({
                 aria-pressed={certainty === 'maybe'}
                 onClick={() => setCertainty('maybe')}
               >
-                ? Maybe
+                Maybe
               </button>
             </div>
           </fieldset>
@@ -548,22 +551,42 @@ export default function TaskDetailSheet({
             </button>
           </div>
         </form>
-      </section>
+    </>
+  )
 
-      {shareSheetOpen && (
-        <ShareVisibilitySheet
-          taskTitle={title.trim() || task.title}
-          visibility={share.visibility}
-          sharedSpaceId={share.sharedSpaceId}
-          spaces={spaces}
-          onClose={() => setShareSheetOpen(false)}
-          onSelect={handleShareChange}
-          onOpenSpacesSettings={() => {
-            onClose?.()
-            onOpenSpacesSettings?.()
-          }}
-        />
-      )}
+  const shareModal = shareSheetOpen && (
+    <ShareVisibilitySheet
+      taskTitle={title.trim() || task.title}
+      visibility={share.visibility}
+      sharedSpaceId={share.sharedSpaceId}
+      spaces={spaces}
+      onClose={() => setShareSheetOpen(false)}
+      onSelect={handleShareChange}
+      onOpenSpacesSettings={() => {
+        if (!inline) onClose?.()
+        onOpenSpacesSettings?.()
+      }}
+    />
+  )
+
+  if (inline) {
+    return (
+      <>
+        <section className="card detail-inline-panel" aria-labelledby={titleId}>
+          {sheetBody}
+        </section>
+        {shareModal}
+      </>
+    )
+  }
+
+  return (
+    <div className="sheet-root">
+      <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
+      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        {sheetBody}
+      </section>
+      {shareModal}
     </div>
   )
 }

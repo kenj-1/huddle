@@ -3,13 +3,14 @@ import AiParseBanner from './components/AiParseBanner'
 import AiReviewPreviewSheet from './components/AiReviewPreviewSheet'
 import AuthSheet from './components/AuthSheet'
 import AutoScheduleSheet from './components/AutoScheduleSheet'
+import { BrandMarkIcon, CheckIcon, CloseIcon, CloudIcon } from './components/Icons'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
 import ReminderBanner from './components/ReminderBanner'
 import SmartPasteSheet from './components/SmartPasteSheet'
 import UndoToast from './components/UndoToast'
 import { useAiParseQueue } from './hooks/useAiParseQueue'
-import { replaceOverlayInHistory } from './hooks/useBackToClose'
+import { hasActiveOverlay, replaceOverlayInHistory } from './hooks/useBackToClose'
 import HubScreen from './screens/HubScreen'
 import MyPlannerScreen from './screens/MyPlannerScreen'
 import SettingsScreen from './screens/SettingsScreen'
@@ -1474,6 +1475,27 @@ export default function App() {
     setQuickAddModal({ open: true, prefill: isPlainPrefill ? prefillOrEvent : null })
   }, [])
   const closeQuickAdd = useCallback(() => setQuickAddModal({ open: false, prefill: null }), [])
+
+  // Light desktop keyboard shortcuts: `q` / `n` opens Quick Add when no form field or modal is active.
+  useEffect(() => {
+    const handleGlobalKeyDown = (event) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]'))
+      ) {
+        return
+      }
+      if (event.key === 'q' || event.key === 'Q' || event.key === 'n' || event.key === 'N') {
+        if (quickAddModal.open || hasActiveOverlay()) return
+        event.preventDefault()
+        openQuickAdd()
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [openQuickAdd, quickAddModal.open])
   const openSmartPaste = useCallback(
     (draftId = null) => setSmartPasteModal({ open: true, draftId }),
     [],
@@ -1574,7 +1596,7 @@ export default function App() {
       <div className="app-shell maintenance-shell">
         <section className="card empty-state" aria-labelledby="maintenance-heading">
           <span className="empty-illustration" aria-hidden="true">
-            🌿
+            <BrandMarkIcon />
           </span>
           <h1 id="maintenance-heading" className="empty-title">
             Huddle is taking a quick breather
@@ -1603,10 +1625,100 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {/* Persistent Desktop Left Navigation Rail (>=768px / >=1024px, WBS 3.5.1) */}
+      <aside className="desktop-rail" aria-label="Desktop navigation">
+        <div className="rail-top">
+          <div className="rail-brand">
+            <span className="rail-brand-mark" aria-hidden="true">
+              <BrandMarkIcon />
+            </span>
+            <div className="rail-brand-copy">
+              <span className="rail-brand-name">Huddle</span>
+              <span className="rail-brand-place">
+                {profile.plateEmoji ? `${profile.plateEmoji} ` : ''}
+                {profile.placeName}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="rail-add-btn"
+            onClick={openQuickAdd}
+            aria-haspopup="dialog"
+            aria-label="Add a task (Shortcut: Q)"
+            title="Quick add task (Q or N)"
+          >
+            <span className="rail-add-label">
+              <AddIcon />
+              <span>Add</span>
+            </span>
+            <kbd className="kbd-hint kbd-hint-on-primary" aria-hidden="true">
+              Q
+            </kbd>
+          </button>
+
+          <nav className="rail-nav" aria-label="Primary sections">
+            <RailNavButton
+              label="Today"
+              icon={<TodayIcon />}
+              active={activeTab === 'today'}
+              onClick={() => switchTab('today')}
+            />
+            <RailNavButton
+              label="My Planner"
+              icon={<PlannerIcon />}
+              active={activeTab === 'planner'}
+              onClick={() => switchTab('planner')}
+            />
+            <RailNavButton
+              label="Hub"
+              icon={<HubIcon />}
+              active={activeTab === 'hub'}
+              onClick={() => switchTab('hub')}
+            />
+          </nav>
+        </div>
+
+        <div className="rail-footer">
+          {user ? (
+            <button
+              type="button"
+              className="rail-sync-btn is-signed-in"
+              onClick={() => openSettings('my_place')}
+              aria-label="Cloud sync active — open account settings"
+            >
+              <CloudIcon />
+              <span>{isOnline ? 'Cloud synced' : 'Offline mode'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rail-sync-btn"
+              onClick={() => setAuthModal('signin')}
+            >
+              <CloudIcon />
+              <span>Sign in to sync</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`rail-nav-item${settingsModal ? ' is-active' : ''}`}
+            onClick={() => openSettings('my_place')}
+          >
+            <span className="rail-nav-icon">
+              <GearIcon />
+            </span>
+            <span>Settings</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="app-workspace">
       {showAnnouncement && (
         <div className="announcement-banner" role="region" aria-label="Announcement">
           <p className="announcement-copy">
-            <span aria-hidden="true">📣</span>
             <span>{announcementBanner}</span>
           </p>
           <button
@@ -1615,7 +1727,7 @@ export default function App() {
             onClick={handleDismissBanner}
             aria-label="Dismiss announcement"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </div>
       )}
@@ -1628,7 +1740,7 @@ export default function App() {
           onClick={() => openSettings('my_place')}
           aria-label={`Open ${profile.placeName} settings`}
         >
-          <span aria-hidden="true">{profile.plateEmoji}</span>
+          {profile.plateEmoji && <span aria-hidden="true">{profile.plateEmoji}</span>}
           <span className="place-chip-name">{profile.placeName}</span>
         </button>
 
@@ -1640,7 +1752,7 @@ export default function App() {
               onClick={() => openSettings('my_place')}
               aria-label="Cloud sync active — open account settings"
             >
-              <span aria-hidden="true">☁︎</span>
+              <CloudIcon />
               <span>{isOnline ? 'Synced' : 'Offline'}</span>
             </button>
           ) : (
@@ -1675,11 +1787,13 @@ export default function App() {
             }`}
           >
             <span aria-hidden="true">
-              {queueSnapshot.flushing > 0
-                ? '⟳'
-                : queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0
-                  ? '✓'
-                  : '☁︎'}
+              {queueSnapshot.flushing > 0 ? (
+                '⟳'
+              ) : queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0 ? (
+                <CheckIcon />
+              ) : (
+                <CloudIcon />
+              )}
             </span>
             <span>
               {queueSnapshot.flushing > 0
@@ -1769,6 +1883,7 @@ export default function App() {
             subtasks={subtasks}
             commitments={commitments}
             spaces={spaces}
+            profile={profile}
             maxDailyMinutes={profile.maxDailyWorkloadMinutes}
             isOnline={isOnline}
             showAuthBanner={!user && !localPreviewDismissed && isNeonConfigured()}
@@ -1833,6 +1948,7 @@ export default function App() {
           </span>
         </footer>
       </main>
+      </div>
 
       {/* Optional, non-blocking actual-duration chip bar for completion calibration (WBS 3.3.1) */}
       {calibrationPrompt && (
@@ -1902,11 +2018,12 @@ export default function App() {
             onClick={openQuickAdd}
             aria-haspopup="dialog"
             aria-label="Add a task"
+            title="Add a task (Q)"
           >
             <span className="nav-icon">
               <AddIcon />
             </span>
-            <span aria-hidden="true">+ Add</span>
+            <span aria-hidden="true">Add</span>
           </button>
         </div>
       </nav>
@@ -2037,6 +2154,20 @@ function NavButton({ label, icon, active, onClick }) {
       onClick={onClick}
     >
       <span className="nav-icon">{icon}</span>
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function RailNavButton({ label, icon, active, onClick }) {
+  return (
+    <button
+      type="button"
+      className={`rail-nav-item${active ? ' is-active' : ''}`}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <span className="rail-nav-icon">{icon}</span>
       <span>{label}</span>
     </button>
   )

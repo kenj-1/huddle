@@ -6,6 +6,12 @@ function readStack(state) {
   return []
 }
 
+/** Returns true when at least one modal/sheet overlay is currently active in history state. */
+export function hasActiveOverlay() {
+  if (typeof window === 'undefined') return false
+  return readStack(window.history.state).length > 0
+}
+
 /**
  * Replaces one overlay key with another in `window.history.state` in-place so switching
  * directly between sibling modal sheets (e.g. Quick Add -> Smart Paste -> Review Preview)
@@ -71,13 +77,14 @@ export function useBackToClose(open, onClose, key) {
 }
 
 /** Escape-to-close (topmost sheet only), body scroll lock, initial focus, and focus restore for modal sheets. */
-export function useOverlayBehavior(requestClose, initialFocusRef, key) {
+export function useOverlayBehavior(requestClose, initialFocusRef, key, enabled = true) {
   const closeRef = useRef(requestClose)
   useEffect(() => {
     closeRef.current = requestClose
   })
 
   useEffect(() => {
+    if (!enabled) return undefined
     const previouslyFocused = document.activeElement
     const { body } = document
     const previousOverflow = body.style.overflow
@@ -99,5 +106,5 @@ export function useOverlayBehavior(requestClose, initialFocusRef, key) {
       body.style.overflow = previousOverflow
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus({ preventScroll: true })
     }
-  }, [initialFocusRef, key])
+  }, [initialFocusRef, key, enabled])
 }

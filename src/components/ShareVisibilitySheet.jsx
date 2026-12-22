@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CloseIcon, VisibilityIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import {
   describeShare,
@@ -24,8 +25,8 @@ function resolvePreferredSpace(spaces, currentSpaceId) {
 }
 
 /**
- * Reusable 48px thumb-friendly, multi-cue visibility pill (`🔒 Private`, `🕒 Busy · <Space>`, `👥 Shared · <Space>`).
- * Never uses color alone — always pairs icon + clear text label + semantic tone.
+ * Reusable 48px thumb-friendly, multi-cue visibility pill (`Private`, `Busy · <Space>`, `Shared · <Space>`).
+ * Never uses color alone — always pairs monochrome SVG icon + clear text label + semantic tone.
  */
 export function ShareVisibilityPill({
   visibility = 'private',
@@ -47,7 +48,7 @@ export function ShareVisibilityPill({
       aria-haspopup="dialog"
       aria-label={`Visibility: ${meta.full}. Tap to change sharing.`}
     >
-      <span aria-hidden="true">{meta.icon}</span>
+      <VisibilityIcon tone={meta.tone} />
       <span className="share-pill-label">{meta.label}</span>
       {showCaret && (
         <span className="share-pill-caret" aria-hidden="true">
@@ -139,10 +140,10 @@ export default function ShareVisibilitySheet({
 
   const actionSummary =
     selectedMode === 'private' || !activeSpace
-      ? 'Keep 🔒 Private (only you)'
+      ? 'Keep Private (only you)'
       : selectedMode === 'details'
-        ? `Share 👥 Details with ${activeSpace.name}`
-        : `Share 🕒 Busy block in ${activeSpace.name}`
+        ? `Share Details with ${activeSpace.name}`
+        : `Share Busy block in ${activeSpace.name}`
 
   return (
     <div className="sheet-root">
@@ -162,11 +163,15 @@ export default function ShareVisibilitySheet({
           </div>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn close-with-kbd"
             onClick={requestClose}
             aria-label="Close sharing options"
+            title="Close (Esc)"
           >
-            <span aria-hidden="true">✕</span>
+            <kbd className="kbd-hint" aria-hidden="true">
+              Esc
+            </kbd>
+            <CloseIcon />
           </button>
         </header>
 
@@ -195,7 +200,7 @@ export default function ShareVisibilitySheet({
                         style={{ backgroundColor: themeSwatch(space.theme) }}
                         aria-hidden="true"
                       />
-                      <span aria-hidden="true">{space.emoji}</span>
+                      {space.emoji && <span aria-hidden="true">{space.emoji}</span>}
                       <span className="space-chip-pick-copy">
                         <span className="space-chip-pick-name">{space.name}</span>
                         <span className="space-chip-pick-meta">{defaultLabel}</span>
@@ -210,9 +215,9 @@ export default function ShareVisibilitySheet({
             </fieldset>
           ) : (
             <div className="subtask-box">
-              <p className="switch-title">🌱 No Shared Spaces joined yet</p>
+              <p className="switch-title">No Shared Spaces joined yet</p>
               <p className="switch-desc">
-                Your tasks stay 🔒 Private to you. Create a Space for your project group or join with a 6-character code whenever you’re ready.
+                Your tasks stay Private to you. Create a Space for your project group or join with a 6-character code whenever you’re ready.
               </p>
               {onOpenSpacesSettings && (
                 <div style={{ marginTop: 'var(--space-3)' }}>
@@ -221,7 +226,7 @@ export default function ShareVisibilitySheet({
                     className="btn btn-secondary btn-block"
                     onClick={handleOpenCreateOrJoin}
                   >
-                    <span aria-hidden="true">+</span> Create or Join a Space
+                    Create or Join a Space
                   </button>
                 </div>
               )}
@@ -246,15 +251,13 @@ export default function ShareVisibilitySheet({
                     onClick={() => handleChooseMode(option.id)}
                   >
                     <span className="share-mode-icon" aria-hidden="true">
-                      {option.icon}
+                      <VisibilityIcon tone={option.tone} />
                     </span>
                     <span className="share-mode-body">
                       <span className="share-mode-head">
                         <span className="share-mode-title">{option.label}</span>
                         {option.id === 'busy_only' && (
-                          <span className="badge badge-confirmed">
-                            <span aria-hidden="true">★</span> Privacy-safe
-                          </span>
+                          <span className="badge badge-confirmed">Privacy-safe</span>
                         )}
                       </span>
                       <span className="share-mode-hint">{option.hint}</span>

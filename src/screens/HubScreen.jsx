@@ -3,6 +3,15 @@ import CommonTimeSheet from '../components/CommonTimeSheet'
 import CreateSpaceSheet from '../components/CreateSpaceSheet'
 import HubBlockDetailSheet from '../components/HubBlockDetailSheet'
 import HubWeekGrid from '../components/HubWeekGrid'
+import {
+  CalendarIcon,
+  CheckIcon,
+  ClockIcon,
+  CloseIcon,
+  CloudIcon,
+  PinIcon,
+  UsersIcon,
+} from '../components/Icons'
 import JoinSpaceSheet from '../components/JoinSpaceSheet'
 import MobileCalendarView from '../components/MobileCalendarView'
 import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
@@ -128,10 +137,9 @@ function normalizeHubFeedItem(row, { currentUserId, rosterMap, localTaskMap, pin
           member?.displayName ??
           (isMine ? 'You' : 'Member'),
       ).trim() || 'Member',
-    ownerEmoji:
-      String(
-        row.owner_emoji ?? row.plate_emoji ?? row.emoji ?? member?.emoji ?? '🙂',
-      ).trim() || '🙂',
+    ownerEmoji: String(
+      row.owner_emoji ?? row.plate_emoji ?? row.emoji ?? member?.emoji ?? '',
+    ).trim(),
     isMine,
     visibility,
     displayTitle,
@@ -174,10 +182,9 @@ function normalizeBusyClassItem(row, { currentUserId, rosterMap, localCommitment
           member?.displayName ??
           (isMine ? 'You' : 'Member'),
       ).trim() || 'Member',
-    ownerEmoji:
-      String(
-        row.owner_emoji ?? row.plate_emoji ?? row.emoji ?? member?.emoji ?? '🙂',
-      ).trim() || '🙂',
+    ownerEmoji: String(
+      row.owner_emoji ?? row.plate_emoji ?? row.emoji ?? member?.emoji ?? '',
+    ).trim(),
     isMine,
     dayOfWeek: Math.min(6, Math.max(0, Number(row.day_of_week ?? row.dayOfWeek ?? 0))),
     startTime,
@@ -191,12 +198,12 @@ function normalizeBusyClassItem(row, { currentUserId, rosterMap, localCommitment
 
 /**
  * Live Hub Planner Screen (WBS 2.1.1, 2.1.3 & 2.1.4).
- * - Space Switcher Header with emoji, name, member count, theme accent, manual Refresh, and ⚙️ Manage Space.
+ * - Space Switcher Header with optional badge, name, member count, theme accent, manual Refresh, and Manage Space.
  * - Horizontal Member Strip showing role & Auto-Busy cue + calm 1-tap Auto-Busy prompt if user has classes.
  * - Pinned Group Events Banner + Space Admin 1-tap Pin / Unpin toggle (optimistic + 5s Undo toast).
  * - Centralized `[ Week | Month ]` `MobileCalendarView` + Selected Day Agenda with strict privacy separation
- *   (`Share Details` vs. anonymous `🕒 Busy` / `📚 Busy (Class)`).
- * - Filter pill bar (`All`, `Shared Events`, `Busy Blocks`, or specific member) + `✨ Find a Common Time`.
+ *   (`Share Details` vs. anonymous `Busy` / `Busy (Class)`).
+ * - Filter pill bar (`All`, `Shared Events`, `Busy Blocks`, or specific member) + `Find a Common Time`.
  * - Implements all 5 mandatory UI states (Empty spaces, Empty day, Loading skeleton, Offline cached, Error + Retry).
  */
 export default function HubScreen({
@@ -347,7 +354,7 @@ export default function HubScreen({
       {
         userId: currentUserId,
         displayName: user?.name || user?.email?.split('@')[0] || profile?.placeName || 'You',
-        emoji: profile?.plateEmoji || '🌿',
+        emoji: profile?.plateEmoji || '',
         role: activeSpace.myRole || 'member',
         autoBusyClasses: activeSpace.autoBusyClasses,
         sleepStart: profile?.sleepStart || '23:00',
@@ -689,7 +696,7 @@ export default function HubScreen({
         {!isOnline && (
           <div className="notice notice-offline" role="status">
             <span className="notice-icon" aria-hidden="true">
-              ☁︎
+              <CloudIcon />
             </span>
             <div>
               <p className="notice-title">You’re offline</p>
@@ -719,7 +726,7 @@ export default function HubScreen({
 
         <section className="card empty-state" aria-labelledby="hub-zero-spaces">
           <span className="empty-illustration" aria-hidden="true">
-            🤝
+            <UsersIcon />
           </span>
           <h2 id="hub-zero-spaces" className="empty-title">
             Coordinate without oversharing
@@ -733,7 +740,7 @@ export default function HubScreen({
               className="btn btn-primary"
               onClick={() => setCreateSheetOpen(true)}
             >
-              <span aria-hidden="true">+</span> Create Space
+              Create Space
             </button>
             <button
               type="button"
@@ -797,7 +804,7 @@ export default function HubScreen({
               Hub Planner · {effectiveMemberCount}/{activeSpace.memberCap} members
             </p>
             <h1 className="screen-title hub-space-heading">
-              <span aria-hidden="true">{activeSpace.emoji}</span>{' '}
+              {activeSpace.emoji && <span aria-hidden="true">{activeSpace.emoji} </span>}
               <span>{activeSpace.name}</span>
             </h1>
           </div>
@@ -817,7 +824,7 @@ export default function HubScreen({
               className="btn btn-secondary btn-sm"
               onClick={() => onOpenSpaces(activeSpace.id)}
             >
-              <span aria-hidden="true">⚙️</span> Manage Space
+              Manage Space
             </button>
           </div>
         </div>
@@ -841,7 +848,7 @@ export default function HubScreen({
                       style={{ backgroundColor: themeSwatch(space.theme) }}
                       aria-hidden="true"
                     />
-                    <span aria-hidden="true">{space.emoji}</span>
+                    {space.emoji && <span aria-hidden="true">{space.emoji}</span>}
                     <span className="space-selector-name">{space.name}</span>
                   </button>
                 )
@@ -857,7 +864,7 @@ export default function HubScreen({
       {!isOnline && (
         <div className="notice notice-offline" role="status">
           <span className="notice-icon" aria-hidden="true">
-            ☁︎
+            <CloudIcon />
           </span>
           <div>
             <p className="notice-title">You’re offline</p>
@@ -899,14 +906,14 @@ export default function HubScreen({
           className="btn btn-primary"
           onClick={() => setCommonTimeOpen(true)}
         >
-          <span aria-hidden="true">✨</span> Find a Common Time
+          Find a Common Time
         </button>
         <button
           type="button"
           className="btn btn-secondary"
           onClick={handleSharePlanOnSelectedDay}
         >
-          <span aria-hidden="true">+</span> Share a Plan
+          Share a Plan
         </button>
       </div>
 
@@ -987,7 +994,7 @@ export default function HubScreen({
       {pinnedEvents.length > 0 && (
         <section className="card hub-pinned-banner" aria-labelledby="hub-pinned-heading">
           <p id="hub-pinned-heading" className="eyebrow">
-            <span aria-hidden="true">📌</span> Pinned Group{' '}
+            <PinIcon /> Pinned Group{' '}
             {pinnedEvents.length === 1 ? 'Event' : `Events (${pinnedEvents.length})`}
           </p>
           <ul className="hub-pinned-list">
@@ -1009,8 +1016,9 @@ export default function HubScreen({
                   >
                     <span className="hub-pinned-title">{item.displayTitle}</span>
                     <span className="hub-pinned-meta">
-                      {item.ownerEmoji} {item.ownerName}
-                      {whenLabel ? ` · 📅 ${whenLabel}` : ''}
+                      {item.ownerEmoji ? `${item.ownerEmoji} ` : ''}
+                      {item.ownerName}
+                      {whenLabel ? ` · ${whenLabel}` : ''}
                     </span>
                   </button>
                   {activeSpace.isAdmin && (
@@ -1144,7 +1152,7 @@ export default function HubScreen({
               aria-pressed={filterMode === 'events'}
               onClick={() => setFilterMode('events')}
             >
-              <span aria-hidden="true">👥 </span>Shared Events
+              Shared Events
             </button>
             <button
               type="button"
@@ -1152,7 +1160,7 @@ export default function HubScreen({
               aria-pressed={filterMode === 'busy'}
               onClick={() => setFilterMode('busy')}
             >
-              <span aria-hidden="true">🕒 </span>Busy Blocks
+              Busy Blocks
             </button>
             {activeMemberFilterId && (
               <button
@@ -1161,7 +1169,7 @@ export default function HubScreen({
                 aria-pressed
                 onClick={() => setFilterMode('all')}
               >
-                <span aria-hidden="true">✕ </span>
+                <CloseIcon />{' '}
                 {rosterMap.get(activeMemberFilterId)?.displayName || 'Member'} only
               </button>
             )}
@@ -1184,7 +1192,7 @@ export default function HubScreen({
               /* State: Empty Selected Day */
               <div className="card empty-state">
                 <span className="empty-illustration" aria-hidden="true">
-                  ✨
+                  <CalendarIcon />
                 </span>
                 <h3 className="empty-title">
                   {formatDayLabel(selectedDate, now)} looks wide open
@@ -1198,14 +1206,14 @@ export default function HubScreen({
                     className="btn btn-primary btn-sm"
                     onClick={() => setCommonTimeOpen(true)}
                   >
-                    <span aria-hidden="true">✨</span> Find a Common Time
+                    Find a Common Time
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={handleSharePlanOnSelectedDay}
                   >
-                    <span aria-hidden="true">+</span> Share a Plan
+                    Share a Plan
                   </button>
                 </div>
               </div>
@@ -1304,14 +1312,14 @@ function HubSharedEventCard({
   } else if (item.hasTime && item.dueAt) {
     timeLabel = `${formatTime(new Date(item.dueAt))} · ${formatMinutes(item.estimatedMinutes)}`
   } else if (item.estimatedMinutes) {
-    timeLabel = `⏱ ${formatMinutes(item.estimatedMinutes)}`
+    timeLabel = formatMinutes(item.estimatedMinutes)
   }
 
   return (
     <li className={`card hub-event-card${item.isPinned ? ' is-pinned' : ''}`}>
       <div className="hub-item-owner-row">
         <span className="hub-owner-tag">
-          <span aria-hidden="true">{item.ownerEmoji}</span>
+          {item.ownerEmoji && <span aria-hidden="true">{item.ownerEmoji}</span>}
           <span>
             {item.ownerName}
             {item.isMine ? ' (You)' : ''}
@@ -1320,7 +1328,7 @@ function HubSharedEventCard({
 
         {item.isPinned && (
           <span className="badge badge-confirmed">
-            <span aria-hidden="true">📌</span> Pinned
+            <PinIcon /> Pinned
           </span>
         )}
       </div>
@@ -1334,7 +1342,7 @@ function HubSharedEventCard({
 
       <div className="badge-row">
         <span className="badge">
-          <span aria-hidden="true">🕒</span> {timeLabel}
+          <ClockIcon /> {timeLabel}
         </span>
 
         {item.course && (
@@ -1345,7 +1353,7 @@ function HubSharedEventCard({
 
         {isDone ? (
           <span className="badge badge-confirmed">
-            <span aria-hidden="true">✓</span> Done
+            <CheckIcon /> Done
           </span>
         ) : isMaybe ? (
           <span className="badge badge-maybe">
@@ -1353,7 +1361,7 @@ function HubSharedEventCard({
           </span>
         ) : (
           <span className="badge badge-confirmed">
-            <span aria-hidden="true">✓</span> Confirmed
+            <CheckIcon /> Confirmed
           </span>
         )}
       </div>
@@ -1367,7 +1375,7 @@ function HubSharedEventCard({
               onClick={onTogglePin}
               aria-pressed={item.isPinned}
             >
-              <span aria-hidden="true">📌</span> {item.isPinned ? 'Unpin' : 'Pin for group'}
+              {item.isPinned ? 'Unpin' : 'Pin'}
             </button>
           ) : (
             <span />
@@ -1389,7 +1397,7 @@ function HubSharedEventCard({
 /**
  * Privacy-enforced Busy Block Card (SECURITY.md §1):
  * - NEVER renders private titles, courses, or notes for other members.
- * - Shows calm muted `🕒 Busy` or `📚 Busy (Class)` + time range.
+ * - Shows calm muted `Busy` or `Busy (Class)` + time range.
  * - When `isMine === true` and own title is known locally, adds a clear `(Visible as Busy)` cue.
  */
 function HubBusyBlockCard({ item, spaces, activeSpaceId, onOpenOwnShare }) {
@@ -1411,7 +1419,6 @@ function HubBusyBlockCard({ item, spaces, activeSpaceId, onOpenOwnShare }) {
   }
 
   const publicLabel = isClass ? 'Busy (Class)' : 'Busy'
-  const publicIcon = isClass ? '📚' : '🕒'
   const ownPreviewTitle =
     item.isMine && (isClass ? item.ownTitle : item.displayTitle !== 'Busy' ? item.displayTitle : null)
 
@@ -1420,14 +1427,14 @@ function HubBusyBlockCard({ item, spaces, activeSpaceId, onOpenOwnShare }) {
       <div className="hub-busy-row">
         <div>
           <span className="hub-owner-tag">
-            <span aria-hidden="true">{item.ownerEmoji}</span>
+            {item.ownerEmoji && <span aria-hidden="true">{item.ownerEmoji}</span>}
             <span>
               {item.ownerName}
               {item.isMine ? ' (You)' : ''}
             </span>
           </span>
           <p className="hub-busy-label">
-            <span aria-hidden="true">{publicIcon} </span>
+            <ClockIcon />{' '}
             {ownPreviewTitle ? (
               <>
                 {ownPreviewTitle}{' '}
@@ -1449,8 +1456,7 @@ function HubBusyBlockCard({ item, spaces, activeSpaceId, onOpenOwnShare }) {
           />
         ) : (
           <span className="badge">
-            <span aria-hidden="true">{publicIcon}</span>{' '}
-            {ownPreviewTitle ? 'Visible as Busy' : publicLabel}
+            <ClockIcon /> {ownPreviewTitle ? 'Visible as Busy' : publicLabel}
           </span>
         )}
       </div>

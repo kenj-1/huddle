@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CloseIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { isNeonConfigured, signInWithEmail, signUpWithEmail } from '../services/neonClient'
 
@@ -87,7 +88,7 @@ export default function AuthSheet({ initialMode = 'signin', onClose, onAuthentic
             {mode === 'signup' ? 'Create your Huddle account' : 'Sign in to Huddle'}
           </h2>
           <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close sign in">
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">
