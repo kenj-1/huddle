@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { CheckIcon, CloseIcon, UsersIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { findCommonFreeWindows, groupWindowsByDay } from '../utils/commonTimeFinder'
 
@@ -106,10 +107,11 @@ export default function CommonTimeSheet({
         <header className="sheet-header">
           <div>
             <h2 id={titleId} className="sheet-title">
-              ✨ Find a Common Time
+              Find a Common Time
             </h2>
             <p className="sheet-subtitle">
-              {space.emoji} {space.name} · Respects sleep hours, shared plans & Auto-Busy classes.
+              {space.emoji ? `${space.emoji} ` : ''}
+              {space.name} · Respects sleep hours, shared plans & Auto-Busy classes.
             </p>
           </div>
           <button
@@ -119,7 +121,7 @@ export default function CommonTimeSheet({
             onClick={requestClose}
             aria-label="Close common time finder"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
 
@@ -154,7 +156,7 @@ export default function CommonTimeSheet({
                       onClick={() => toggleMember(uid)}
                     >
                       <span aria-hidden="true">{active ? '✓' : '+'}</span>{' '}
-                      <span aria-hidden="true">{member.emoji}</span>{' '}
+                      {member.emoji && <span aria-hidden="true">{member.emoji} </span>}
                       <span>{member.displayName}</span>
                     </button>
                   )
@@ -208,7 +210,7 @@ export default function CommonTimeSheet({
             </div>
           ) : groupedDays.length === 0 ? (
             <div className="subtask-box">
-              <p className="switch-title">🌿 Packed stretch — no open {minDurationMinutes}m slots found</p>
+              <p className="switch-title">Packed stretch — no open {minDurationMinutes}m slots found</p>
               <p className="switch-desc">
                 Try switching to a shorter block (like 30m), expanding to Next 7 Days, or toggling optional attendees above.
               </p>
@@ -218,7 +220,7 @@ export default function CommonTimeSheet({
               {result.isPartialFallback ? (
                 <div className="notice notice-offline" role="status">
                   <span className="notice-icon" aria-hidden="true">
-                    🤝
+                    <UsersIcon />
                   </span>
                   <div>
                     <p className="notice-title">Best Partial Overlap</p>
@@ -234,7 +236,7 @@ export default function CommonTimeSheet({
                 </div>
               ) : (
                 <p className="qa-hint" style={{ marginTop: 0 }}>
-                  ✓ Found {result.windows.length} open{' '}
+                  <CheckIcon /> Found {result.windows.length} open{' '}
                   {result.windows.length === 1 ? 'window' : 'windows'} where all{' '}
                   {result.selectedMembers.length}{' '}
                   {result.selectedMembers.length === 1 ? 'person is' : 'members are'} free.
@@ -255,7 +257,7 @@ export default function CommonTimeSheet({
                                 slot.isFullMatch ? 'badge-confirmed' : 'badge-maybe'
                               }`}
                             >
-                              <span aria-hidden="true">{slot.isFullMatch ? '✓' : '◐'}</span>{' '}
+                              {slot.isFullMatch ? <CheckIcon /> : <span aria-hidden="true">◐</span>}{' '}
                               {slot.isFullMatch
                                 ? `All ${slot.totalCount} free · ${slot.durationLabel}`
                                 : `${slot.freeCount} of ${slot.totalCount} free`}

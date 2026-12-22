@@ -1,5 +1,13 @@
 import { useCallback, useMemo, useState } from 'react'
 import CommitmentSheet from '../components/CommitmentSheet'
+import {
+  BookIcon,
+  CalendarIcon,
+  CategoryIcon,
+  CheckIcon,
+  ClockIcon,
+  CloudIcon,
+} from '../components/Icons'
 import MobileCalendarView from '../components/MobileCalendarView'
 import MoveSheet from '../components/MoveSheet'
 import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
@@ -268,7 +276,7 @@ export default function MyPlannerScreen({
             onOpenAutoSchedule(3, subView === 'calendar' ? selectedDate : null)
           }
         >
-          <span aria-hidden="true">✨</span> Auto-schedule free time
+          Auto-schedule free time
         </button>
       )}
 
@@ -276,7 +284,7 @@ export default function MyPlannerScreen({
       {!isOnline && (
         <div className="notice notice-offline" role="status">
           <span className="notice-icon" aria-hidden="true">
-            ☁︎
+            <CloudIcon />
           </span>
           <div>
             <p className="notice-title">You’re offline</p>
@@ -304,6 +312,7 @@ export default function MyPlannerScreen({
       {/* ========== SUB-VIEW 1: [ WEEK | MONTH ] CALENDAR + DAY AGENDA ========== */}
       {subView === 'calendar' && (
         <>
+          <div className="planner-calendar-layout">
           <MobileCalendarView
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
@@ -330,7 +339,7 @@ export default function MyPlannerScreen({
             {selectedDayClasses.length === 0 && selectedDayTasks.length === 0 ? (
               <div className="card empty-state">
                 <span className="empty-illustration" aria-hidden="true">
-                  🌤️
+                  <CalendarIcon />
                 </span>
                 <h3 className="empty-title">
                   Open schedule on {formatDayLabel(selectedDate, now)}
@@ -344,14 +353,14 @@ export default function MyPlannerScreen({
                     className="btn btn-primary btn-sm"
                     onClick={handleAddForSelectedDate}
                   >
-                    <span aria-hidden="true">+</span> Add task
+                    Add task
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setCommitmentModal({ mode: 'add' })}
                   >
-                    + Add class
+                    Add class
                   </button>
                 </div>
               </div>
@@ -372,7 +381,7 @@ export default function MyPlannerScreen({
                               <p className="today-schedule-meta">
                                 {[
                                   item.courseCode && `# ${item.courseCode}`,
-                                  item.location && `📍 ${item.location}`,
+                                  item.location,
                                 ]
                                   .filter(Boolean)
                                   .join(' · ')}
@@ -385,7 +394,7 @@ export default function MyPlannerScreen({
                             onClick={() => setCommitmentModal({ mode: 'edit', item })}
                             aria-label={`Edit ${item.title}`}
                           >
-                            <span aria-hidden="true">{cat.icon}</span> {cat.label}
+                            <CategoryIcon id={item.category} /> {cat.label}
                           </button>
                         </div>
                       )
@@ -414,6 +423,7 @@ export default function MyPlannerScreen({
               </>
             )}
           </section>
+          </div>
 
           {unscheduledTasks.length > 0 && (
             <section className="accordion" aria-labelledby="planner-unscheduled-toggle">
@@ -467,7 +477,7 @@ export default function MyPlannerScreen({
           {courseGroups.length === 0 ? (
             <section className="card empty-state" aria-labelledby="planner-courses-empty">
               <span className="empty-illustration" aria-hidden="true">
-                📚
+                <BookIcon />
               </span>
               <h2 id="planner-courses-empty" className="empty-title">
                 No active tasks right now
@@ -480,7 +490,7 @@ export default function MyPlannerScreen({
                 className="btn btn-primary"
                 onClick={() => onAddTask()}
               >
-                <span aria-hidden="true">+</span> Add a task
+                Add a task
               </button>
             </section>
           ) : (
@@ -527,7 +537,7 @@ export default function MyPlannerScreen({
           {scheduleByDay.length === 0 ? (
             <section className="card empty-state" aria-labelledby="planner-schedule-empty">
               <span className="empty-illustration" aria-hidden="true">
-                🗓️
+                <CalendarIcon />
               </span>
               <h2 id="planner-schedule-empty" className="empty-title">
                 Your weekly schedule is open
@@ -540,7 +550,7 @@ export default function MyPlannerScreen({
                 className="btn btn-primary"
                 onClick={() => setCommitmentModal({ mode: 'add' })}
               >
-                <span aria-hidden="true">+</span> Add weekly commitment
+                Add weekly commitment
               </button>
             </section>
           ) : (
@@ -577,14 +587,14 @@ export default function MyPlannerScreen({
                             <span
                               className={`badge ${item.isActive ? 'badge-confirmed' : 'badge-maybe'}`}
                             >
-                              <span aria-hidden="true">{item.isActive ? '✓' : '⏸'}</span>{' '}
+                              {item.isActive ? <CheckIcon /> : <span aria-hidden="true">•</span>}{' '}
                               {item.isActive ? 'Active' : 'Paused'}
                             </span>
                           </div>
 
                           <div className="badge-row">
                             <span className="badge">
-                              <span aria-hidden="true">{cat.icon}</span> {cat.label}
+                              <CategoryIcon id={item.category} /> {cat.label}
                             </span>
                             {item.courseCode && (
                               <span className="badge">
@@ -592,9 +602,7 @@ export default function MyPlannerScreen({
                               </span>
                             )}
                             {item.location && (
-                              <span className="badge">
-                                <span aria-hidden="true">📍</span> {item.location}
-                              </span>
+                              <span className="badge">{item.location}</span>
                             )}
                           </div>
 
@@ -604,7 +612,6 @@ export default function MyPlannerScreen({
                               className="btn btn-secondary btn-sm"
                               onClick={() => commitmentActions.toggleActive(item.id)}
                             >
-                              <span aria-hidden="true">{item.isActive ? '⏸' : '✓'}</span>{' '}
                               {item.isActive ? 'Pause' : 'Activate'}
                             </button>
                             <button
@@ -730,7 +737,7 @@ function PlannerTaskCard({
         <div className="badge-row">
           {isDone && (
             <span className="badge badge-confirmed">
-              <span aria-hidden="true">✓</span> Done
+              <CheckIcon /> Done
             </span>
           )}
           {!isDone && task.status === 'started' && (
@@ -745,7 +752,7 @@ function PlannerTaskCard({
           )}
           {!carried && schedLabel && (
             <span className="badge">
-              <span aria-hidden="true">📅</span> {schedLabel}
+              <CalendarIcon /> {schedLabel}
             </span>
           )}
           {showCourseBadge && task.course && (
@@ -754,18 +761,14 @@ function PlannerTaskCard({
             </span>
           )}
           <span className="badge">
-            <span aria-hidden="true">⏱</span>{' '}
-            {formatMinutes(task.estimatedMinutes || DEFAULT_ESTIMATE_MINUTES)}
+            <ClockIcon /> {formatMinutes(task.estimatedMinutes || DEFAULT_ESTIMATE_MINUTES)}
           </span>
         </div>
 
         {progress && (
           <div className="subtask-progress">
             <div className="subtask-progress-row">
-              <span>
-                <span aria-hidden="true">✓ </span>
-                {progress.label}
-              </span>
+              <span>{progress.label}</span>
             </div>
             <div className="subtask-progress-track" aria-hidden="true">
               <div
@@ -785,7 +788,7 @@ function PlannerTaskCard({
           onClick={() => onShareTask(task.id)}
         />
         <span className={`badge ${isMaybe ? 'badge-maybe' : 'badge-confirmed'}`}>
-          <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
+          {isMaybe ? <span aria-hidden="true">?</span> : <CheckIcon />}{' '}
           {isMaybe ? 'Maybe' : 'Confirmed'}
         </span>
       </div>
@@ -797,14 +800,14 @@ function PlannerTaskCard({
             className="btn btn-primary btn-sm"
             onClick={() => taskActions.done(task.id)}
           >
-            <span aria-hidden="true">✓</span> Done
+            Done
           </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => onMoveTask(task.id)}
           >
-            <span aria-hidden="true">→</span> Move
+            Move
           </button>
           <button
             type="button"
@@ -812,7 +815,6 @@ function PlannerTaskCard({
             onClick={() => taskActions.toggleCertainty(task.id)}
             aria-label={isMaybe ? 'Currently Maybe — tap to confirm' : 'Currently Confirmed — tap to mark as maybe'}
           >
-            <span aria-hidden="true">{isMaybe ? '✓' : '?'}</span>{' '}
             {isMaybe ? 'Confirm' : 'Mark Maybe'}
           </button>
         </div>

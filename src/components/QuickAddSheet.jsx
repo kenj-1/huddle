@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { CalendarIcon, CheckIcon, CloseIcon, SparkIcon } from './Icons'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatDue } from '../utils/dates'
@@ -69,7 +70,7 @@ function hasDraftContent(draft) {
 
 /**
  * Jakob's Law capture: one chat-like input, title is the ONLY required field.
- * - Defaults to `🔒 Private` with a compact 1-tap visibility pill right below the input bar (WBS 2.1.2).
+ * - Defaults to `Private` with a compact 1-tap visibility pill right below the input bar (WBS 2.1.2).
  * - Supports optional `prefill` handoff from "Find a Common Time", Hub, or Calendar date selection.
  * - Live chrono-node date chip (dismissible; dismissed phrases are remembered in the draft).
  * - Draft auto-saved to localStorage on every change.
@@ -269,11 +270,15 @@ export default function QuickAddSheet({
           </h2>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn close-with-kbd"
             onClick={requestClose}
             aria-label="Close quick add"
+            title="Close (Esc)"
           >
-            <span aria-hidden="true">✕</span>
+            <kbd className="kbd-hint" aria-hidden="true">
+              Esc
+            </kbd>
+            <CloseIcon />
           </button>
         </header>
 
@@ -325,7 +330,7 @@ export default function QuickAddSheet({
             />
             {activeDueLabel && (
               <span className="chip">
-                <span aria-hidden="true">📅</span>
+                <CalendarIcon />
                 <span>{activeDueLabel}</span>
                 <button
                   type="button"
@@ -333,7 +338,7 @@ export default function QuickAddSheet({
                   onClick={dismissDate}
                   aria-label={`Remove date ${activeDueLabel}`}
                 >
-                  <span aria-hidden="true">✕</span>
+                  <CloseIcon />
                 </button>
               </span>
             )}
@@ -348,16 +353,14 @@ export default function QuickAddSheet({
           {hasAnySuggestion && (
             <div className="smart-suggest-box" role="region" aria-label="Based on your pattern">
               <div className="smart-suggest-head">
-                <span className="smart-suggest-label">
-                  <span aria-hidden="true">✨</span> Based on your pattern
-                </span>
+                <span className="smart-suggest-label">Based on your pattern</span>
                 <button
                   type="button"
                   className="smart-suggest-dismiss"
                   onClick={() => setDismissedSuggestions({ titles: true, course: true })}
                   aria-label="Dismiss suggestions"
                 >
-                  <span aria-hidden="true">✕</span>
+                  <CloseIcon />
                 </button>
               </div>
               <div className="smart-suggest-row">
@@ -368,7 +371,7 @@ export default function QuickAddSheet({
                     className="suggest-chip"
                     onClick={() => handleApplyTitleSuggestion(candidate)}
                   >
-                    <span aria-hidden="true">✨</span> {candidate}
+                    {candidate}
                   </button>
                 ))}
                 {showCourseChip && (
@@ -402,7 +405,7 @@ export default function QuickAddSheet({
                 onClick={onOpenSmartPaste}
               >
                 <span className="smart-paste-entry-icon" aria-hidden="true">
-                  ✨
+                  <SparkIcon />
                 </span>
                 <span className="smart-paste-entry-copy">
                   <span className="smart-paste-entry-title">
@@ -422,7 +425,7 @@ export default function QuickAddSheet({
                   className="btn btn-secondary btn-sm btn-block"
                   onClick={onOpenReadyReview}
                 >
-                  <span aria-hidden="true">✓</span> Review extracted plan ({readyAiDraftCount}{' '}
+                  <CheckIcon /> Review extracted plan ({readyAiDraftCount}{' '}
                   ready)
                 </button>
               )}
@@ -509,7 +512,7 @@ export default function QuickAddSheet({
                     aria-pressed={draft.certainty === 'confirmed'}
                     onClick={() => update({ certainty: 'confirmed' })}
                   >
-                    <span aria-hidden="true">✓ </span>Confirmed
+                    Confirmed
                   </button>
                   <button
                     type="button"
@@ -517,7 +520,7 @@ export default function QuickAddSheet({
                     aria-pressed={draft.certainty === 'maybe'}
                     onClick={() => update({ certainty: 'maybe' })}
                   >
-                    <span aria-hidden="true">? </span>Maybe
+                    Maybe
                   </button>
                 </div>
               </fieldset>

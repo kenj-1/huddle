@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react'
+import { CloseIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatLongDate, formatTimeRange, minutesToClock } from '../utils/dates'
 
@@ -79,7 +80,7 @@ export default function HubBlockDetailSheet({
             onClick={requestClose}
             aria-label="Close block details"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
 

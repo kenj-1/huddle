@@ -11,49 +11,45 @@ export const THEME_OPTIONS = [
   { id: 'night', label: 'Night', swatch: '#121714' },
 ]
 
-export const PLATE_EMOJIS = ['🌿', '📚', '☕', '🌙', '⚡', '🎧', '🪴', '✨']
+export const PLATE_EMOJIS = ['', '📚', '☕', '🌙', '⚡', '🎧', '🪴', '🌿']
 
 export const ROUGHNESS_LEVELS = [
   {
     level: 0,
     short: 'Silent',
     label: 'Level 0 · Silent',
-    icon: '🔕',
     description: 'Zero nudges. Your plan stays quiet until you open Huddle.',
   },
   {
     level: 1,
     short: 'Soft',
     label: 'Level 1 · Soft',
-    icon: '🌱',
     description: 'Gentle check-ins with zero pressure — easy to snooze or move.',
   },
   {
     level: 2,
     short: 'Steady',
     label: 'Level 2 · Steady',
-    icon: '🔔',
     description: 'Clear, timely heads-up before classes and starter blocks.',
   },
   {
     level: 3,
     short: 'Direct',
     label: 'Level 3 · Direct',
-    icon: '⚡',
     description: 'Crisp, structured prompts when deadlines are close — still zero shame.',
   },
 ]
 
 export const VISIBILITY_OPTIONS = [
-  { id: 'private', label: 'Private', icon: '🔒', hint: 'Visible only to you' },
-  { id: 'busy_only', label: 'Busy Only', icon: '🕒', hint: 'Shows only “Busy” time in Hub' },
-  { id: 'details', label: 'Details', icon: '👁', hint: 'Shares title & time in linked Spaces' },
+  { id: 'private', label: 'Private', hint: 'Visible only to you' },
+  { id: 'busy_only', label: 'Busy Only', hint: 'Shows only “Busy” time in Hub' },
+  { id: 'details', label: 'Details', hint: 'Shares title & time in linked Spaces' },
 ]
 
 /** WBS 1.1.3 — which screen Huddle opens on. `today` is the zero-ceremony smart default. */
 export const LANDING_VIEW_OPTIONS = [
-  { id: 'today', label: 'Today', icon: '☀️', hint: 'Opens on your Suggested Next Action (Smart Default).' },
-  { id: 'calendar', label: 'Calendar', icon: '🗓️', hint: 'Opens on My Planner’s Weekly Schedule.' },
+  { id: 'today', label: 'Today', hint: 'Opens on your Suggested Next Action (Smart Default).' },
+  { id: 'calendar', label: 'Calendar', hint: 'Opens on My Planner’s Weekly Schedule.' },
 ]
 
 /** 1-tap Vibe Plate presets updating theme, layout density, and roughness together. */
@@ -61,44 +57,38 @@ export const VIBE_PRESETS = [
   {
     id: 'chill',
     label: 'Chill',
-    emoji: '🌿',
     summary: 'Sage · Cozy · Soft',
     patch: {
       theme: 'sage',
       layoutDensity: 'cozy',
       roughnessLevel: 1,
-      plateEmoji: '🌿',
     },
   },
   {
     id: 'exam_grind',
     label: 'Exam Grind',
-    emoji: '⚡',
     summary: 'Slate · Compact · Steady',
     patch: {
       theme: 'slate',
       layoutDensity: 'compact',
       roughnessLevel: 2,
-      plateEmoji: '⚡',
     },
   },
   {
     id: 'night_owl',
     label: 'Night Owl',
-    emoji: '🌙',
     summary: 'Night · Cozy · Silent',
     patch: {
       theme: 'night',
       layoutDensity: 'cozy',
       roughnessLevel: 0,
-      plateEmoji: '🌙',
     },
   },
 ]
 
 export const DEFAULT_PROFILE = {
   placeName: 'My Place',
-  plateEmoji: '🌿',
+  plateEmoji: '',
   theme: 'sage',
   layoutDensity: 'cozy',
   roughnessLevel: 1,
@@ -146,9 +136,7 @@ export function normalizeProfile(raw = {}) {
     placeName:
       String(raw.placeName ?? raw.place_name ?? DEFAULT_PROFILE.placeName).trim() ||
       DEFAULT_PROFILE.placeName,
-    plateEmoji:
-      String(raw.plateEmoji ?? raw.plate_emoji ?? DEFAULT_PROFILE.plateEmoji).trim() ||
-      DEFAULT_PROFILE.plateEmoji,
+    plateEmoji: String(raw.plateEmoji ?? raw.plate_emoji ?? DEFAULT_PROFILE.plateEmoji).trim(),
     theme: validTheme(raw.theme ?? raw.theme_preset ?? raw.active_theme),
     layoutDensity: validDensity(raw.layoutDensity ?? raw.layout_density ?? raw.density),
     roughnessLevel: clampRoughness(

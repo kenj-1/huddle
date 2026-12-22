@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import { CloseIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { addDays, formatDue, startOfDay } from '../utils/dates'
 
@@ -67,7 +68,7 @@ export default function MoveSheet({ task, onClose, onMove }) {
             Move “{task.title}”
           </h2>
           <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close move options">
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">Pick a time that feels realistic. Moving things is planning, not failing.</p>

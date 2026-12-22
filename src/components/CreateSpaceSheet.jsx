@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CloseIcon, CloudIcon, UsersIcon, VisibilityIcon } from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { isNeonConfigured } from '../services/neonClient'
 import { THEME_OPTIONS } from '../utils/profileModel'
@@ -26,7 +27,7 @@ export default function CreateSpaceSheet({
   onOpenAuth,
 }) {
   const [name, setName] = useState('')
-  const [emoji, setEmoji] = useState('👥')
+  const [emoji, setEmoji] = useState('')
   const [theme, setTheme] = useState('sage')
   const [defaultVisibility, setDefaultVisibility] = useState('busy_only')
   const [memberCap, setMemberCap] = useState(SPACE_MEMBER_CAP_DEFAULT)
@@ -104,7 +105,7 @@ export default function CreateSpaceSheet({
             onClick={requestClose}
             aria-label="Close create space"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">
@@ -115,7 +116,7 @@ export default function CreateSpaceSheet({
           {!user && cloudConfigured && (
             <div className="notice notice-offline" role="status">
               <span className="notice-icon" aria-hidden="true">
-                ☁︎
+                <CloudIcon />
               </span>
               <div>
                 <p className="notice-title">Local preview mode</p>
@@ -157,15 +158,13 @@ export default function CreateSpaceSheet({
               onClick={applySquadPreset}
             >
               <span className="vibe-preset-emoji" aria-hidden="true">
-                {SQUAD_HUB_PRESET.emoji}
+                <UsersIcon />
               </span>
               <span className="vibe-preset-copy">
                 <span className="vibe-title">{SQUAD_HUB_PRESET.label}</span>
                 <span className="vibe-sub">{SQUAD_HUB_PRESET.summary}</span>
               </span>
-              <span className="badge badge-confirmed">
-                <span aria-hidden="true">⚡</span> 1-tap fill
-              </span>
+              <span className="badge badge-confirmed">1-tap fill</span>
             </button>
           </div>
 
@@ -189,18 +188,18 @@ export default function CreateSpaceSheet({
 
           {/* Emoji & Theme Pickers */}
           <fieldset className="option-group">
-            <legend>Space badge</legend>
+            <legend>Space icon (optional)</legend>
             <div className="emoji-grid">
               {SPACE_EMOJIS.map((item) => (
                 <button
-                  key={item}
+                  key={item || 'none'}
                   type="button"
-                  className="emoji-btn"
+                  className={`emoji-btn${item ? '' : ' emoji-btn-none'}`}
                   aria-pressed={emoji === item}
-                  aria-label={`Set Space badge to ${item}`}
+                  aria-label={item ? `Set Space badge to ${item}` : 'No Space badge'}
                   onClick={() => setEmoji(item)}
                 >
-                  {item}
+                  {item || 'None'}
                 </button>
               ))}
             </div>
@@ -240,8 +239,7 @@ export default function CreateSpaceSheet({
                   aria-pressed={defaultVisibility === opt.id}
                   onClick={() => setDefaultVisibility(opt.id)}
                 >
-                  <span aria-hidden="true">{opt.icon} </span>
-                  {opt.label}
+                  <VisibilityIcon tone={opt.tone} /> {opt.label}
                   {opt.smartDefault ? ' · Default' : ''}
                 </button>
               ))}

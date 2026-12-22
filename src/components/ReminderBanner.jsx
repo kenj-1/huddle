@@ -1,8 +1,9 @@
+import { CloseIcon } from './Icons'
 import { formatReminderCopy } from '../utils/reminderPolicy'
 
 /**
  * Subtle, dismissible in-app transition notification card (WBS 3.2.1).
- * - Multi-cue icon + conversational, anti-shame wording (never "OVERDUE").
+ * - Multi-cue label + conversational, anti-shame wording (never "OVERDUE").
  * - 1-tap actions: Start, Move to later, Drop, or Dismiss (which increments `ignored_ping_count`
  *   so WBS 3.2.2 auto-de-escalation can adjust roughness gently later).
  */
@@ -25,9 +26,7 @@ export default function ReminderBanner({
     >
       <div className="reminder-banner-top">
         <div className="reminder-banner-copy">
-          <p className="reminder-banner-eyebrow">
-            <span aria-hidden="true">🌱</span> Gentle check-in
-          </p>
+          <p className="reminder-banner-eyebrow">Gentle check-in</p>
           <p className="reminder-banner-title">{copy.title}</p>
           <p className="reminder-banner-body">{copy.body}</p>
         </div>
@@ -37,7 +36,7 @@ export default function ReminderBanner({
           onClick={() => onDismiss?.(task)}
           aria-label="Dismiss reminder"
         >
-          <span aria-hidden="true">✕</span>
+          <CloseIcon />
         </button>
       </div>
 

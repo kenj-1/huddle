@@ -241,7 +241,14 @@
 
   --touch-min: 48px; /* 48dp minimum hit area — never reduced in compact mode */
   --layout-width: 390px; /* design baseline */
-  --layout-max: 480px; /* comfortable cap on larger phones / desktop preview */
+  --layout-max: 480px; /* comfortable cap on phones (<768px) */
+  --rail-width-tablet: 224px;
+  --rail-width-desktop: 252px;
+  --shell-max-desktop: 1380px;
+  --workspace-max-tablet: 820px;
+  --workspace-max-desktop: 1160px;
+  --dialog-max: 560px;
+  --dialog-wide-max: 740px;
   --nav-height: 64px;
 
   --safe-top: env(safe-area-inset-top, 0px);
@@ -314,6 +321,25 @@ textarea {
 button {
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.ui-icon {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  vertical-align: -0.14em;
+}
+
+.empty-illustration .ui-icon {
+  width: 32px;
+  height: 32px;
+  color: var(--color-primary-text);
+}
+
+.rail-brand-mark .ui-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--color-primary-text);
 }
 
 :focus-visible {

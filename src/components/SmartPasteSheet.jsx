@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { CameraIcon, CheckIcon, CloseIcon, CloudIcon, LockIcon } from './Icons'
 import { useAiParseQueue } from '../hooks/useAiParseQueue'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { AI_PARSE_MAX_CHARS } from '../services/aiParseService'
@@ -257,7 +258,7 @@ export default function SmartPasteSheet({
             onClick={requestClose}
             aria-label="Close paste message sheet"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
 
@@ -265,9 +266,7 @@ export default function SmartPasteSheet({
           {/* STATE 2: LOADING / PARSING (non-blocking skeleton + background option) */}
           {isParsing && (
             <div className="ai-state-box" role="status" aria-live="polite" aria-busy="true">
-              <p className="eyebrow">
-                <span aria-hidden="true">✨</span> Extracting your plan…
-              </p>
+              <p className="eyebrow">Extracting your plan…</p>
               <p className="ai-state-copy">
                 Huddle is untangling tasks and dates in the background. You can wait a few seconds here or keep browsing your planner.
               </p>
@@ -330,7 +329,7 @@ export default function SmartPasteSheet({
                 {totalFound > 0 ? (
                   <>
                     <p className="eyebrow">
-                      <span aria-hidden="true">✓</span> Review ready
+                      <CheckIcon /> Review ready
                     </p>
                     <h3 className="ai-ready-heading">
                       Found {headingParts.join(' & ')}
@@ -356,8 +355,7 @@ export default function SmartPasteSheet({
                       className="btn btn-primary btn-block"
                       onClick={() => onOpenReview?.(trackedDraft.id)}
                     >
-                      <span aria-hidden="true">✨</span> Review & edit {totalFound}{' '}
-                      {totalFound === 1 ? 'item' : 'items'}
+                      Review & edit {totalFound} {totalFound === 1 ? 'item' : 'items'}
                     </button>
                     <div className="task-secondary">
                       <button
@@ -378,9 +376,7 @@ export default function SmartPasteSheet({
                   </>
                 ) : (
                   <>
-                    <p className="eyebrow">
-                      <span aria-hidden="true">🌿</span> Checked source
-                    </p>
+                    <p className="eyebrow">Checked source</p>
                     <h3 className="ai-ready-heading">No actionable items stood out</h3>
                     <p className="ai-state-copy">
                       {trackedDraft.warnings[0] ||
@@ -417,7 +413,7 @@ export default function SmartPasteSheet({
               {!isOnline && (
                 <div className="notice notice-offline" role="status">
                   <span className="notice-icon" aria-hidden="true">
-                    ☁︎
+                    <CloudIcon />
                   </span>
                   <div>
                     <p className="notice-title">You’re offline — AI extraction needs signal</p>
@@ -478,7 +474,7 @@ export default function SmartPasteSheet({
               {/* STATE 1: EMPTY ENCOURAGING STARTER PROMPT */}
               {!trimmedLength && !hasImage && !isError && isOnline && (
                 <div className="smart-paste-starter">
-                  <p className="switch-title">💬 Paste a thread or scan a screenshot</p>
+                  <p className="switch-title">Paste a thread or scan a screenshot</p>
                   <p className="switch-desc">
                     Drop in forwarded GC reminders, Canvas screenshots, or whiteboard notes — no cleanup needed. You’ll review every detail before saving.
                   </p>
@@ -502,7 +498,7 @@ export default function SmartPasteSheet({
                       htmlFor={fileInputId}
                       className={`btn btn-secondary btn-block smart-scan-btn${isPreparingImage ? ' smart-scan-btn-busy' : ''}`}
                     >
-                      <span aria-hidden="true">📷</span>{' '}
+                      <CameraIcon />{' '}
                       {isPreparingImage ? 'Preparing screenshot…' : 'Scan screenshot / photo'}
                     </label>
                   ) : (
@@ -541,7 +537,7 @@ export default function SmartPasteSheet({
                         className="btn btn-secondary btn-sm"
                         onClick={handlePasteFromClipboard}
                       >
-                        <span aria-hidden="true">📋</span> Paste from clipboard
+                        Paste from clipboard
                       </button>
                     )}
                   </div>
@@ -588,7 +584,7 @@ export default function SmartPasteSheet({
 
                 {/* Mandatory Privacy Guarantee Note (SECURITY.md) */}
                 <div id={privacyId} className="smart-paste-privacy">
-                  <span aria-hidden="true">🔒</span>
+                  <LockIcon />
                   <p>
                     <strong>Private by design:</strong> Pasted text and images are sent only to your Huddle <code>/api/parse</code> proxy for extraction, are never saved to Neon or shared with Shared Spaces, and are cleared from memory once parsed.
                   </p>
@@ -599,7 +595,6 @@ export default function SmartPasteSheet({
                   className="btn btn-primary btn-block"
                   disabled={!canSubmit}
                 >
-                  <span aria-hidden="true">✨</span>{' '}
                   {isOnline ? 'Extract Plan' : 'Reconnect to Extract Plan'}
                 </button>
 

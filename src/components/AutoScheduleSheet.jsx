@@ -1,4 +1,13 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import {
+  AlertIcon,
+  CalendarIcon,
+  CategoryIcon,
+  CheckIcon,
+  ClockIcon,
+  CloseIcon,
+  SparkIcon,
+} from './Icons'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import {
   buildAutoSchedule,
@@ -61,7 +70,7 @@ function applyClockOverride(block, rawClock) {
  *
  * - Hooked into browser history (`popstate`) via `useBackToClose` for Android Back gesture.
  * - 100% client-side: zero API calls, zero changes to `visibility` or `shared_space_id`.
- * - Labels every auto-placed block clearly as `✨ Suggested` (or `✎ Edited` if adjusted).
+ * - Labels every auto-placed block clearly as `Suggested` (or `Edited` if adjusted).
  * - Gentle, non-shaming overload warnings with 1-tap relief actions.
  */
 export default function AutoScheduleSheet({
@@ -278,7 +287,7 @@ export default function AutoScheduleSheet({
             onClick={requestClose}
             aria-label="Close auto-scheduler"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
 
@@ -303,9 +312,7 @@ export default function AutoScheduleSheet({
           <section className="card auto-eval-card" aria-label="Workload evaluator">
             <div className="auto-eval-head">
               <div>
-                <p className="eyebrow">
-                  <span aria-hidden="true">⚖️</span> Workload & free time
-                </p>
+                <p className="eyebrow">Workload & free time</p>
                 <p className="auto-eval-totals">
                   <strong>{formatMinutes(totalScheduledMinutes)}</strong> planned ·{' '}
                   <span>{formatMinutes(totalFreeMinutes)} open awake time</span>
@@ -314,7 +321,7 @@ export default function AutoScheduleSheet({
               <span
                 className={`badge ${overloadedDays.length > 0 ? 'badge-maybe' : 'badge-confirmed'}`}
               >
-                <span aria-hidden="true">{overloadedDays.length > 0 ? '⚖️' : '✓'}</span>{' '}
+                {overloadedDays.length > 0 ? <AlertIcon /> : <CheckIcon />}{' '}
                 {overloadedDays.length > 0
                   ? `${overloadedDays.length} heavy ${overloadedDays.length === 1 ? 'day' : 'days'}`
                   : 'Balanced'}
@@ -366,9 +373,7 @@ export default function AutoScheduleSheet({
           {/* Gentle, Non-Shaming Overload Warning Banner + 1-Tap Suggestions */}
           {hasOverloadNotice && (
             <div className="ai-warnings-box auto-overload-banner" role="status">
-              <p className="ai-warnings-title">
-                <span aria-hidden="true">🌱</span> Gentle pacing check
-              </p>
+              <p className="ai-warnings-title">Gentle pacing check</p>
               <p className="auto-overload-copy">
                 {overloadedDays.length > 0
                   ? `${overloadedDays.map((d) => d.dayLabel).join(' & ')} ${overloadedDays.length === 1 ? 'goes' : 'go'} past your ~${formatMinutes(schedule.guardrails.maxDailyMinutes)} daily focus target.`
@@ -406,7 +411,7 @@ export default function AutoScheduleSheet({
                       className="btn btn-secondary btn-sm"
                       onClick={() => handleRangeChange(daysCount === 1 ? 3 : 7)}
                     >
-                      <span aria-hidden="true">🗓️</span> Try Next {daysCount === 1 ? '3' : '7'} Days
+                      Try Next {daysCount === 1 ? '3' : '7'} Days
                     </button>
                   )}
                 </div>
@@ -418,7 +423,7 @@ export default function AutoScheduleSheet({
           {resolvedBlocks.length === 0 ? (
             <div className="card empty-state">
               <span className="empty-illustration" aria-hidden="true">
-                {schedule.unscheduledTasks.length > 0 ? '🌤️' : '✨'}
+                <CalendarIcon />
               </span>
               <h3 className="empty-title">
                 {schedule.unscheduledTasks.length > 0
@@ -498,7 +503,7 @@ export default function AutoScheduleSheet({
                               <span
                                 className={`badge ${block.isEdited ? 'badge-edited' : 'badge-ai-estimate'}`}
                               >
-                                <span aria-hidden="true">{block.isEdited ? '✎' : '✨'}</span>{' '}
+                                {block.isEdited ? <span aria-hidden="true">✎</span> : <SparkIcon />}{' '}
                                 {block.isEdited ? 'Edited' : 'Suggested'}
                               </span>
                             </div>
@@ -512,7 +517,7 @@ export default function AutoScheduleSheet({
 
                               <div className="auto-slot-bar">
                                 <span className="auto-slot-time">
-                                  <span aria-hidden="true">🕒</span> {block.dayLabel} ·{' '}
+                                  <ClockIcon /> {block.dayLabel} ·{' '}
                                   {block.rangeLabel} ({block.minutes}m)
                                 </span>
                                 {block.included && (
@@ -572,7 +577,7 @@ export default function AutoScheduleSheet({
                                       border: `1px solid var(${catMeta.cssVar}-fg)`,
                                     }}
                                   >
-                                    <span aria-hidden="true">{catMeta.icon}</span> {catMeta.label}
+                                    <CategoryIcon id={catMeta.id} /> {catMeta.label}
                                   </span>
                                 )}
                                 {block.totalChunks > 1 && (
@@ -587,7 +592,7 @@ export default function AutoScheduleSheet({
                                 )}
                                 {dueLabel && (
                                   <span className="badge">
-                                    <span aria-hidden="true">📅</span> Due {dueLabel}
+                                    <CalendarIcon /> Due {dueLabel}
                                   </span>
                                 )}
                                 {block.certainty === 'maybe' && (
@@ -611,7 +616,7 @@ export default function AutoScheduleSheet({
           {schedule.unscheduledTasks.length > 0 && (
             <section className="card auto-unscheduled-card" aria-label="Tasks kept unscheduled">
               <p className="switch-title">
-                🌿 Kept unscheduled for now ({schedule.unscheduledTasks.length})
+                Kept unscheduled for now ({schedule.unscheduledTasks.length})
               </p>
               <p className="switch-desc">
                 Left untouched so Huddle never double-books your classes, sleep, or focus cap:
@@ -640,7 +645,7 @@ export default function AutoScheduleSheet({
               className="btn btn-primary btn-block"
               disabled={taskUpdates.length === 0}
             >
-              <span aria-hidden="true">✓</span> Apply Plan
+              Apply Plan
               {taskUpdates.length > 0
                 ? ` (${taskUpdates.length} ${taskUpdates.length === 1 ? 'task' : 'tasks'})`
                 : ''}

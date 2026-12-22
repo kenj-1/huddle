@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { CheckIcon } from './Icons'
 
 const UNDO_TOAST_MS = 5000
 
@@ -30,7 +31,7 @@ export default function UndoToast({ toast, onDismiss }) {
       {toast && (
         <div className="toast" key={toast.id}>
           <span className="toast-icon" aria-hidden="true">
-            ✓
+            <CheckIcon />
           </span>
           <p className="toast-message">{toast.message}</p>
           {toast.undo && (

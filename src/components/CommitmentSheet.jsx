@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CategoryIcon, CloseIcon } from './Icons'
 import TimeInput from './TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { clockToMinutes, SHORT_DAY_NAMES, WEEK_ORDER } from '../utils/dates'
@@ -117,7 +118,7 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
             {isEditing ? 'Edit weekly commitment' : 'Add weekly commitment'}
           </h2>
           <button type="button" className="icon-btn" onClick={requestClose} aria-label="Close">
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">
@@ -162,8 +163,7 @@ export default function CommitmentSheet({ initialItem = null, defaultVisibility 
                   aria-pressed={category === cat.id}
                   onClick={() => setCategory(cat.id)}
                 >
-                  <span aria-hidden="true">{cat.icon} </span>
-                  {cat.label}
+                  <CategoryIcon id={cat.id} /> {cat.label}
                 </button>
               ))}
             </div>
