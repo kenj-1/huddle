@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import CreateSpaceSheet from '../components/CreateSpaceSheet'
+import {
+  CheckIcon,
+  CloseIcon,
+  CloudIcon,
+  DownloadIcon,
+  UsersIcon,
+  VisibilityIcon,
+} from '../components/Icons'
 import JoinSpaceSheet from '../components/JoinSpaceSheet'
+import TimeInput from '../components/TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { getSpaceRoster } from '../services/spaceService'
 import { formatClockTime, formatMinutes } from '../utils/dates'
+import {
+  buildDailySummary,
+  DAILY_NUDGE_CAP_OPTIONS,
+  tryShowLocalNotification,
+} from '../utils/reminderPolicy'
 import {
   activeVibeId,
   LANDING_VIEW_OPTIONS,
@@ -78,6 +92,8 @@ export default function SettingsScreen({
   spaces = [],
   spacesStatus = 'ready',
   spacesError = null,
+  tasks = [],
+  commitments = [],
   spaceActions,
   onShowToast,
   onClose,
@@ -85,6 +101,7 @@ export default function SettingsScreen({
   onRefreshSpaces,
   onUpdateProfile,
   onOpenAuth,
+  onOpenAbout,
   onSignOut,
 }) {
   const [activeSection, setActiveSection] = useState(
@@ -115,6 +132,12 @@ export default function SettingsScreen({
   const [busyAction, setBusyAction] = useState(null)
   const [dangerModal, setDangerModal] = useState(null) // null | { kind: 'leave' | 'delete' | 'remove_member', space, member? }
   const [rosterBySpace, setRosterBySpace] = useState({})
+  const [summaryPreview, setSummaryPreview] = useState(null)
+  const [notifStatus, setNotifStatus] = useState(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported',
+  )
 
   const closeBtnRef = useRef(null)
   const baseId = useId()
@@ -374,11 +397,15 @@ export default function SettingsScreen({
           <button
             type="button"
             ref={closeBtnRef}
-            className="btn btn-secondary btn-sm"
+            className="btn btn-secondary btn-sm close-with-kbd"
             onClick={requestClose}
             aria-label="Close settings"
+            title="Close (Esc)"
           >
             <span aria-hidden="true">←</span> Done
+            <kbd className="kbd-hint" aria-hidden="true">
+              Esc
+            </kbd>
           </button>
         </header>
 
@@ -391,7 +418,7 @@ export default function SettingsScreen({
             aria-selected={activeSection === 'my_place'}
             onClick={() => setActiveSection('my_place')}
           >
-            <span aria-hidden="true">{profile.plateEmoji}</span>
+            {profile.plateEmoji && <span aria-hidden="true">{profile.plateEmoji}</span>}
             <span>My Place</span>
           </button>
           <button
@@ -401,7 +428,6 @@ export default function SettingsScreen({
             aria-selected={activeSection === 'shared_spaces'}
             onClick={() => setActiveSection('shared_spaces')}
           >
-            <span aria-hidden="true">👥</span>
             <span>Shared Spaces</span>
             {spaces.length > 0 && (
               <span className="segmented-count" aria-label={`${spaces.length} joined`}>
@@ -415,7 +441,7 @@ export default function SettingsScreen({
         {!isOnline && (
           <div className="notice notice-offline" role="status">
             <span className="notice-icon" aria-hidden="true">
-              ☁︎
+              <CloudIcon />
             </span>
             <div>
               <p className="notice-title">You’re offline</p>
@@ -462,9 +488,11 @@ export default function SettingsScreen({
                 {/* ========== LAYER 1 (Always Visible) ========== */}
                 <section className="space-plate" aria-label="Live Space Plate preview">
                   <div className="space-plate-top">
-                    <span className="space-plate-emoji" aria-hidden="true">
-                      {profile.plateEmoji}
-                    </span>
+                    {profile.plateEmoji && (
+                      <span className="space-plate-emoji" aria-hidden="true">
+                        {profile.plateEmoji}
+                      </span>
+                    )}
                     <div>
                       <p className="space-plate-name">{displayPlaceName.trim() || 'My Place'}</p>
                       <p className="space-plate-sub">
@@ -475,19 +503,15 @@ export default function SettingsScreen({
                   </div>
                   <div className="space-plate-pills">
                     <span className="plate-pill">
-                      <span aria-hidden="true">{currentLanding.icon}</span> Opens on{' '}
-                      {currentLanding.label}
+                      Opens on {currentLanding.label}
                     </span>
                     <span className="plate-pill">
-                      <span aria-hidden="true">{currentVisibility.icon}</span>{' '}
-                      {currentVisibility.label}
+                      <VisibilityIcon tone={currentVisibility.id} /> {currentVisibility.label}
                     </span>
                     <span className="plate-pill">
-                      <span aria-hidden="true">{currentRoughness.icon}</span>{' '}
                       {currentRoughness.label}
                     </span>
                     <span className="plate-pill">
-                      <span aria-hidden="true">{profile.autoBusyClassSync ? '✓' : '⏸'}</span>{' '}
                       {profile.autoBusyClassSync ? 'Auto-Busy Classes' : 'Manual Class Share'}
                     </span>
                   </div>
@@ -513,7 +537,6 @@ export default function SettingsScreen({
                           )
                         }
                       >
-                        <span aria-hidden="true">{opt.icon}</span>
                         <span>
                           {opt.label}
                           {opt.id === 'today' ? ' · Default' : ''}
@@ -550,24 +573,24 @@ export default function SettingsScreen({
                   </div>
 
                   <fieldset className="option-group">
-                    <legend>Plate badge</legend>
+                    <legend>Plate icon (optional)</legend>
                     <div className="emoji-grid">
                       {PLATE_EMOJIS.map((emoji) => (
                         <button
-                          key={emoji}
+                          key={emoji || 'none'}
                           type="button"
-                          className="emoji-btn"
+                          className={`emoji-btn${emoji ? '' : ' emoji-btn-none'}`}
                           aria-pressed={profile.plateEmoji === emoji}
-                          aria-label={`Set badge to ${emoji}`}
+                          aria-label={emoji ? `Set badge to ${emoji}` : 'No plate badge'}
                           onClick={() =>
                             profile.plateEmoji !== emoji &&
                             onUpdateProfile(
                               { plateEmoji: emoji },
-                              `Updated plate badge to ${emoji}.`,
+                              emoji ? `Updated plate badge to ${emoji}.` : 'Cleared plate badge.',
                             )
                           }
                         >
-                          {emoji}
+                          {emoji || 'None'}
                         </button>
                       ))}
                     </div>
@@ -590,9 +613,6 @@ export default function SettingsScreen({
                           onUpdateProfile(preset.patch, `Switched to “${preset.label}” vibe.`)
                         }
                       >
-                        <span aria-hidden="true" style={{ fontSize: '1.35rem' }}>
-                          {preset.emoji}
-                        </span>
                         <span className="vibe-title">{preset.label}</span>
                         <span className="vibe-sub">{preset.summary}</span>
                       </button>
@@ -676,7 +696,6 @@ export default function SettingsScreen({
                             )
                           }
                         >
-                          <span aria-hidden="true">{item.icon}</span>
                           <span>
                             {item.level} · {item.short}
                           </span>
@@ -856,7 +875,7 @@ export default function SettingsScreen({
                   )}
                 </section>
 
-                {/* Accordion 2: Quiet Hours */}
+                {/* Accordion 2: Gentle Reminders & Quiet Hours (WBS 3.2.1) */}
                 <section className="accordion" aria-labelledby={`${baseId}-acc-quiet`}>
                   <button
                     type="button"
@@ -867,11 +886,11 @@ export default function SettingsScreen({
                     onClick={() => toggleMyPlaceAccordion('quietHours')}
                   >
                     <div>
-                      <p className="accordion-title">Quiet Hours</p>
+                      <p className="accordion-title">Gentle Reminders & Quiet Hours</p>
                       <p className="accordion-summary">
-                        {profile.quietHoursEnabled
-                          ? `On · ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`
-                          : 'Off · Reminders follow roughness level'}
+                        {profile.remindersEnabled
+                          ? `On · Max ${profile.dailyNudgeCap}/day · Quiet ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`
+                          : `Off (opt-in) · Quiet ${formatClockTime(profile.quietHoursStart)}–${formatClockTime(profile.quietHoursEnd)}`}
                       </p>
                     </div>
                     <span className="qa-chevron" aria-hidden="true">
@@ -883,11 +902,59 @@ export default function SettingsScreen({
                     <div id={`${baseId}-panel-quiet`} className="accordion-panel">
                       <div className="switch-row">
                         <div className="switch-copy">
+                          <p id={`${baseId}-reminders-switch`} className="switch-title">
+                            Enable gentle reminders
+                          </p>
+                          <p className="switch-desc">
+                            {notifStatus === 'unsupported'
+                              ? 'In-app reminders only (this browser does not support notifications).'
+                              : notifStatus === 'denied'
+                                ? 'Browser notifications are blocked — in-app check-ins still work calmly.'
+                                : 'Opt-in only. Requests browser notification permission when turned on.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="switch-btn"
+                          aria-checked={Boolean(profile.remindersEnabled)}
+                          aria-labelledby={`${baseId}-reminders-switch`}
+                          onClick={async () => {
+                            const nextEnabled = !profile.remindersEnabled
+                            if (
+                              nextEnabled &&
+                              typeof window !== 'undefined' &&
+                              'Notification' in window &&
+                              Notification.permission === 'default'
+                            ) {
+                              try {
+                                const result = await Notification.requestPermission()
+                                setNotifStatus(result)
+                              } catch {
+                                setNotifStatus('denied')
+                              }
+                            }
+                            onUpdateProfile(
+                              { remindersEnabled: nextEnabled },
+                              nextEnabled
+                                ? 'Gentle reminders turned on.'
+                                : 'Gentle reminders turned off.',
+                            )
+                          }}
+                        >
+                          <span className="switch-track" aria-hidden="true">
+                            <span className="switch-thumb" />
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="switch-row">
+                        <div className="switch-copy">
                           <p id={`${baseId}-quiet-switch`} className="switch-title">
                             Pause reminders during Quiet Hours
                           </p>
                           <p className="switch-desc">
-                            Protects rest and late-night downtime automatically.
+                            Protects rest, sleep, active classes, and study blocks automatically.
                           </p>
                         </div>
                         <button
@@ -914,43 +981,113 @@ export default function SettingsScreen({
                       <div className="two-col">
                         <div>
                           <label className="field-label" htmlFor={`${baseId}-quiet-start`}>
-                            Starts at
+                            Quiet starts
                           </label>
-                          <input
+                          <TimeInput
                             id={`${baseId}-quiet-start`}
-                            className="text-input"
-                            type="time"
                             value={profile.quietHoursStart}
                             disabled={!profile.quietHoursEnabled}
-                            onChange={(event) =>
-                              event.target.value &&
+                            ariaLabel="Quiet hours start"
+                            onChange={(nextStart) =>
                               onUpdateProfile(
-                                { quietHoursStart: event.target.value },
-                                `Quiet Hours start set to ${formatClockTime(event.target.value)}.`,
+                                { quietHoursStart: nextStart },
+                                `Quiet Hours start set to ${formatClockTime(nextStart)}.`,
                               )
                             }
                           />
                         </div>
                         <div>
                           <label className="field-label" htmlFor={`${baseId}-quiet-end`}>
-                            Ends at
+                            Quiet ends
                           </label>
-                          <input
+                          <TimeInput
                             id={`${baseId}-quiet-end`}
-                            className="text-input"
-                            type="time"
                             value={profile.quietHoursEnd}
                             disabled={!profile.quietHoursEnabled}
-                            onChange={(event) =>
-                              event.target.value &&
+                            ariaLabel="Quiet hours end"
+                            onChange={(nextEnd) =>
                               onUpdateProfile(
-                                { quietHoursEnd: event.target.value },
-                                `Quiet Hours end set to ${formatClockTime(event.target.value)}.`,
+                                { quietHoursEnd: nextEnd },
+                                `Quiet Hours end set to ${formatClockTime(nextEnd)}.`,
                               )
                             }
                           />
                         </div>
                       </div>
+
+                      <fieldset className="option-group">
+                        <legend>Daily nudge cap (anti-nag)</legend>
+                        <div className="option-list">
+                          {DAILY_NUDGE_CAP_OPTIONS.map((cap) => (
+                            <button
+                              key={cap}
+                              type="button"
+                              className="option-btn"
+                              aria-pressed={Number(profile.dailyNudgeCap) === cap}
+                              onClick={() =>
+                                onUpdateProfile(
+                                  { dailyNudgeCap: cap },
+                                  `Daily nudge cap set to ${cap}/day.`,
+                                )
+                              }
+                            >
+                              {cap}/day
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <div>
+                        <label className="field-label" htmlFor={`${baseId}-summary-time`}>
+                          Daily summary time
+                        </label>
+                        <TimeInput
+                          id={`${baseId}-summary-time`}
+                          value={profile.dailySummaryTime || '08:30'}
+                          ariaLabel="Daily summary time"
+                          onChange={(nextTime) =>
+                            onUpdateProfile(
+                              { dailySummaryTime: nextTime },
+                              `Daily summary time set to ${formatClockTime(nextTime)}.`,
+                            )
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm btn-block"
+                          onClick={() => {
+                            const preview = buildDailySummary(
+                              tasks,
+                              commitments,
+                              new Date(),
+                              profile.maxDailyWorkloadMinutes,
+                            )
+                            setSummaryPreview(preview)
+                            if (profile.remindersEnabled && notifStatus === 'granted') {
+                              tryShowLocalNotification(
+                                'Your calm daily summary',
+                                preview.message,
+                                'huddle-daily-summary-preview',
+                              )
+                            }
+                          }}
+                        >
+                          Preview today&apos;s summary
+                        </button>
+                      </div>
+
+                      {summaryPreview && (
+                        <div className="summary-preview-card" role="status" aria-live="polite">
+                          <p className="summary-preview-title">Today&apos;s summary</p>
+                          <p className="summary-preview-body">{summaryPreview.message}</p>
+                          <p className="summary-preview-meta">
+                            Next anchor: {summaryPreview.nextAnchor}
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -968,7 +1105,7 @@ export default function SettingsScreen({
                     <div>
                       <p className="accordion-title">Sharing Defaults</p>
                       <p className="accordion-summary">
-                        Schedule default: {currentVisibility.icon} {currentVisibility.label} ·{' '}
+                        Schedule default: {currentVisibility.label} ·{' '}
                         {spaces.length} {spaces.length === 1 ? 'Space' : 'Spaces'}
                       </p>
                     </div>
@@ -996,8 +1133,7 @@ export default function SettingsScreen({
                                 )
                               }
                             >
-                              <span aria-hidden="true">{opt.icon} </span>
-                              {opt.label}
+                              <VisibilityIcon tone={opt.id} /> {opt.label}
                             </button>
                           ))}
                         </div>
@@ -1009,7 +1145,7 @@ export default function SettingsScreen({
                         className="btn btn-secondary btn-block"
                         onClick={() => setActiveSection('shared_spaces')}
                       >
-                        <span aria-hidden="true">👥</span> Manage Shared Spaces ({spaces.length})
+                        Manage Shared Spaces ({spaces.length})
                       </button>
                     </div>
                   )}
@@ -1079,6 +1215,29 @@ export default function SettingsScreen({
                     </div>
                   )}
                 </section>
+
+                {/* About, Install Huddle & Releases (WBS 3.5.2) */}
+                {onOpenAbout && (
+                  <section className="card section" aria-labelledby={`${baseId}-about-install`}>
+                    <div className="switch-row">
+                      <div className="switch-copy">
+                        <h2 id={`${baseId}-about-install`} className="switch-title">
+                          About & Install Huddle
+                        </h2>
+                        <p className="switch-desc">
+                          Device install guide (Android, iOS Safari & Desktop) and v{appVersion} release notes.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={onOpenAbout}
+                      >
+                        <DownloadIcon /> Guide
+                      </button>
+                    </div>
+                  </section>
+                )}
               </>
             )}
           </>
@@ -1141,7 +1300,7 @@ export default function SettingsScreen({
               /* State: Empty — encouraging, zero-shame starter prompt */
               <section className="card empty-state" aria-labelledby={`${baseId}-spaces-empty`}>
                 <span className="empty-illustration" aria-hidden="true">
-                  🌱
+                  <UsersIcon />
                 </span>
                 <h2 id={`${baseId}-spaces-empty`} className="empty-title">
                   No Shared Spaces yet
@@ -1192,7 +1351,7 @@ export default function SettingsScreen({
                             style={{ backgroundColor: themeSwatch(space.theme) }}
                             aria-hidden="true"
                           />
-                          <span aria-hidden="true">{space.emoji}</span>
+                          {space.emoji && <span aria-hidden="true">{space.emoji}</span>}
                           <span className="space-selector-name">{space.name}</span>
                         </button>
                       )
@@ -1209,9 +1368,11 @@ export default function SettingsScreen({
                       aria-label={`${selectedSpace.name} Space Plate`}
                     >
                       <div className="space-plate-top">
-                        <span className="space-plate-emoji" aria-hidden="true">
-                          {selectedSpace.emoji}
-                        </span>
+                        {selectedSpace.emoji && (
+                          <span className="space-plate-emoji" aria-hidden="true">
+                            {selectedSpace.emoji}
+                          </span>
+                        )}
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <p className="space-plate-name">
                             {(editingSpaceName ?? selectedSpace.name).trim() || 'Shared Space'}
@@ -1226,25 +1387,19 @@ export default function SettingsScreen({
                         <span
                           className={`plate-pill ${selectedSpace.isAdmin ? 'badge-confirmed' : ''}`}
                         >
-                          <span aria-hidden="true">{selectedSpace.isAdmin ? '🛡️' : '👤'}</span>{' '}
                           {selectedSpace.isAdmin ? 'Admin' : 'Member'}
                         </span>
                         <span className="plate-pill">
-                          <span aria-hidden="true">
-                            {selectedSpace.defaultVisibility === 'details' ? '👥' : '🕒'}
-                          </span>{' '}
+                          <VisibilityIcon tone={selectedSpace.defaultVisibility} />{' '}
                           {selectedSpace.defaultVisibility === 'details'
                             ? 'Share Details default'
                             : 'Busy Only default'}
                         </span>
                         <span className="plate-pill">
-                          <span aria-hidden="true">👥</span> {effectiveMemberCount} /{' '}
-                          {selectedSpace.memberCap} members
+                          {effectiveMemberCount} / {selectedSpace.memberCap} members
                         </span>
                         {selectedSpace.localOnly && (
-                          <span className="plate-pill badge-maybe">
-                            <span aria-hidden="true">📱</span> Local preview
-                          </span>
+                          <span className="plate-pill badge-maybe">Local preview</span>
                         )}
                       </div>
                     </section>
@@ -1258,12 +1413,10 @@ export default function SettingsScreen({
                           Invite code & link
                         </h2>
                         {selectedSpace.inviteRevoked || !selectedSpace.inviteCode ? (
-                          <span className="badge badge-maybe">
-                            <span aria-hidden="true">⛔</span> Revoked
-                          </span>
+                          <span className="badge badge-maybe">Revoked</span>
                         ) : (
                           <span className="badge badge-confirmed">
-                            <span aria-hidden="true">✓</span> Active
+                            <CheckIcon /> Active
                           </span>
                         )}
                       </div>
@@ -1290,7 +1443,6 @@ export default function SettingsScreen({
                           disabled={selectedSpace.inviteRevoked || !selectedSpace.inviteCode}
                           onClick={() => handleCopyInvite('code')}
                         >
-                          <span aria-hidden="true">{copiedField === 'code' ? '✓' : '📋'}</span>{' '}
                           {copiedField === 'code' ? 'Copied Code' : 'Copy Code'}
                         </button>
                         <button
@@ -1299,7 +1451,6 @@ export default function SettingsScreen({
                           disabled={selectedSpace.inviteRevoked || !selectedSpace.inviteCode}
                           onClick={() => handleCopyInvite('link')}
                         >
-                          <span aria-hidden="true">{copiedField === 'link' ? '✓' : '🔗'}</span>{' '}
                           {copiedField === 'link' ? 'Copied Link' : 'Copy Invite Link'}
                         </button>
                       </div>
@@ -1415,7 +1566,10 @@ export default function SettingsScreen({
                                   <li key={member.userId} className="roster-item">
                                     <div className="roster-main">
                                       <span className="roster-emoji" aria-hidden="true">
-                                        {member.emoji}
+                                        {member.emoji ||
+                                          String(member.displayName || 'M')
+                                            .slice(0, 1)
+                                            .toUpperCase()}
                                       </span>
                                       <div className="roster-copy">
                                         <p className="roster-name">
@@ -1430,13 +1584,9 @@ export default function SettingsScreen({
                                                 : ''
                                             }`}
                                           >
-                                            <span aria-hidden="true">{roleInfo.icon}</span>{' '}
                                             {roleInfo.label}
                                           </span>
                                           <span className="badge">
-                                            <span aria-hidden="true">
-                                              {member.autoBusyClasses ? '🕒' : '⏸'}
-                                            </span>{' '}
                                             {member.autoBusyClasses
                                               ? 'Auto-Busy On'
                                               : 'Auto-Busy Off'}
@@ -1493,7 +1643,7 @@ export default function SettingsScreen({
                           onClick={() => toggleSpaceAccordion('adminControls')}
                         >
                           <div>
-                            <p className="accordion-title">🛡️ Space Admin Controls</p>
+                            <p className="accordion-title">Space Admin Controls</p>
                             <p className="accordion-summary">
                               Rename, badge/theme, default visibility, member cap & invite rotation
                             </p>
@@ -1530,25 +1680,27 @@ export default function SettingsScreen({
 
                             {/* Space Emoji */}
                             <fieldset className="option-group">
-                              <legend>Space badge</legend>
+                              <legend>Space icon (optional)</legend>
                               <div className="emoji-grid">
                                 {SPACE_EMOJIS.map((emoji) => (
                                   <button
-                                    key={emoji}
+                                    key={emoji || 'none'}
                                     type="button"
-                                    className="emoji-btn"
+                                    className={`emoji-btn${emoji ? '' : ' emoji-btn-none'}`}
                                     aria-pressed={selectedSpace.emoji === emoji}
-                                    aria-label={`Set Space badge to ${emoji}`}
+                                    aria-label={emoji ? `Set Space badge to ${emoji}` : 'No Space badge'}
                                     onClick={() =>
                                       selectedSpace.emoji !== emoji &&
                                       spaceActions.updateSettings(
                                         selectedSpace.id,
                                         { emoji },
-                                        `Updated Space badge to ${emoji}.`,
+                                        emoji
+                                          ? `Updated Space badge to ${emoji}.`
+                                          : 'Cleared Space badge.',
                                       )
                                     }
                                   >
-                                    {emoji}
+                                    {emoji || 'None'}
                                   </button>
                                 ))}
                               </div>
@@ -1603,8 +1755,7 @@ export default function SettingsScreen({
                                       )
                                     }
                                   >
-                                    <span aria-hidden="true">{opt.icon} </span>
-                                    {opt.label}
+                                    <VisibilityIcon tone={opt.tone} /> {opt.label}
                                   </button>
                                 ))}
                               </div>
@@ -1700,7 +1851,6 @@ export default function SettingsScreen({
                                   }
                                   onClick={() => handleRotateCode(true)}
                                 >
-                                  <span aria-hidden="true">⛔</span>{' '}
                                   {busyAction === 'revoke'
                                     ? 'Revoking…'
                                     : selectedSpace.inviteRevoked
@@ -1774,9 +1924,20 @@ export default function SettingsScreen({
         )}
 
         <footer className="app-footer">
-          <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
-            <span aria-hidden="true">●</span> Huddle v{appVersion}
-          </span>
+          {onOpenAbout ? (
+            <button
+              type="button"
+              className="version-badge version-badge-btn"
+              onClick={onOpenAbout}
+              aria-label={`About, Install & Releases — Huddle version ${appVersion}`}
+            >
+              <span aria-hidden="true">●</span> About & Install · v{appVersion}
+            </button>
+          ) : (
+            <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
+              <span aria-hidden="true">●</span> Huddle v{appVersion}
+            </span>
+          )}
         </footer>
       </div>
 
@@ -1856,7 +2017,7 @@ function ConfirmDangerModal({ modal, busy, onCancel, onConfirm }) {
             onClick={requestClose}
             aria-label="Cancel confirmation"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </header>
         <p className="sheet-subtitle">{body}</p>

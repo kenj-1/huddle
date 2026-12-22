@@ -1,9 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import {
+  AlertIcon,
+  BrandMarkIcon,
+  CalendarIcon,
+  CategoryIcon,
+  CheckIcon,
+  ClockIcon,
+  CloudIcon,
+} from '../components/Icons'
 import MoveSheet from '../components/MoveSheet'
 import ShareVisibilitySheet, { ShareVisibilityPill } from '../components/ShareVisibilitySheet'
 import TaskDetailSheet from '../components/TaskDetailSheet'
+import { hasActiveOverlay } from '../hooks/useBackToClose'
 import {
   clockMinutesBetween,
+  formatClockTime,
   formatDue,
   formatLongDate,
   formatMinutes,
@@ -11,6 +22,7 @@ import {
   formatTimeRange,
   isSameDay,
 } from '../utils/dates'
+import { ROUGHNESS_LEVELS } from '../utils/profileModel'
 import {
   buildTodayPlan,
   categoryMeta,
@@ -25,11 +37,29 @@ import {
   subtasksForTask,
 } from '../utils/taskModel'
 
+const DESKTOP_SPLIT_QUERY = '(min-width: 1024px)'
+
+function subscribeDesktopSplit(callback) {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
+  const mql = window.matchMedia(DESKTOP_SPLIT_QUERY)
+  mql.addEventListener('change', callback)
+  return () => mql.removeEventListener('change', callback)
+}
+
+function getDesktopSplitSnapshot() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(DESKTOP_SPLIT_QUERY).matches
+}
+
+function useDesktopSplit() {
+  return useSyncExternalStore(subscribeDesktopSplit, getDesktopSplitSnapshot, () => false)
+}
+
 /**
  * Zero-ceremony Today view.
  * - Surfaces today's active `recurring_commitments` cleanly alongside flexible tasks.
  * - Highlights ONE Suggested Next Action anchored to an Implementation Intention + 15m starter.
- * - Displays subtle multi-cue visibility badges (`🔒 Private`, `🕒 Busy · <Space>`, `👥 Shared · <Space>`);
+ * - Displays subtle multi-cue visibility badges (`Private`, `Busy · <Space>`, `Shared · <Space>`);
  *   tapping opens `ShareVisibilitySheet` and updates the single `tasks` row optimistically with 5s Undo.
  * - Mandatory 5 UI states: Empty · Loading (skeleton) · Offline · Error · Success/Undo.
  * - Anti-shame: no red, no "OVERDUE", no broken-streak counters.
@@ -41,6 +71,7 @@ export default function TodayScreen({
   subtasks = [],
   commitments = [],
   spaces = [],
+  profile = null,
   maxDailyMinutes = DAILY_CAPACITY_MINUTES,
   isOnline,
   showAuthBanner = false,
@@ -58,6 +89,7 @@ export default function TodayScreen({
   const [moveTargetId, setMoveTargetId] = useState(null)
   const [detailTaskId, setDetailTaskId] = useState(null)
   const [shareTargetId, setShareTargetId] = useState(null)
+  const isDesktopSplit = useDesktopSplit()
 
   // Refresh "today" when the app returns to the foreground (event-driven, no polling).
   useEffect(() => {
@@ -87,6 +119,25 @@ export default function TodayScreen({
     [detailTask, subtasks],
   )
 
+  // Allow Escape to clear the inline desktop right-pane task detail when no modal sheet is open.
+  useEffect(() => {
+    if (!isDesktopSplit || !detailTaskId || moveTargetId || shareTargetId) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape' || hasActiveOverlay()) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]'))
+      ) {
+        return
+      }
+      event.preventDefault()
+      setDetailTaskId(null)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isDesktopSplit, detailTaskId, moveTargetId, shareTargetId])
+
   if (status === 'loading') return <TodaySkeleton now={now} />
 
   const hasActive = Boolean(plan.suggested)
@@ -101,7 +152,7 @@ export default function TodayScreen({
       {!isOnline && (
         <div className="notice notice-offline" role="status">
           <span className="notice-icon" aria-hidden="true">
-            ☁︎
+            <CloudIcon />
           </span>
           <div>
             <p className="notice-title">You’re offline</p>
@@ -130,7 +181,7 @@ export default function TodayScreen({
 
       {showAuthBanner && isOnline && (
         <div className="card" role="region" aria-label="Cloud backup">
-          <p className="switch-title">☁︎ Local preview active</p>
+          <p className="switch-title">Local preview active</p>
           <p className="switch-desc">
             Everything works offline right now. Sign in anytime to sync across devices.
           </p>
@@ -153,135 +204,137 @@ export default function TodayScreen({
         </div>
       )}
 
-      {/* Today's Recurring Commitments (WBS 1.3.2) */}
-      {todayCommitments.length > 0 && (
-        <section className="section" aria-labelledby="today-fixed-schedule">
-          <div className="section-head">
-            <h2 id="today-fixed-schedule" className="section-title">
-              Today’s schedule ({todayCommitments.length})
-            </h2>
-            {onOpenSchedule && (
-              <button type="button" className="btn btn-quiet btn-sm" onClick={onOpenSchedule}>
-                Weekly view
-              </button>
-            )}
-          </div>
-          <div className="today-schedule-strip">
-            {todayCommitments.map((item) => {
-              const cat = categoryMeta(item.category)
-              return (
-                <div key={item.id} className="today-schedule-row">
-                  <div>
-                    <p className="schedule-time">
-                      {formatTimeRange(item.startTime, item.endTime)}
-                    </p>
-                    <p className="schedule-title">{item.title}</p>
-                    {(item.courseCode || item.location) && (
-                      <p className="today-schedule-meta">
-                        {[
-                          item.courseCode && `# ${item.courseCode}`,
-                          item.location && `📍 ${item.location}`,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </p>
-                    )}
-                  </div>
-                  <span className="badge">
-                    <span aria-hidden="true">{cat.icon}</span> {cat.label}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {hasActive && (
-        <>
-          <CapacityBar
-            plannedMinutes={plan.plannedMinutes}
-            commitmentMinutes={commitmentMinutes}
-            maxDailyMinutes={maxDailyMinutes}
-            onOpenAutoSchedule={onOpenAutoSchedule ? () => onOpenAutoSchedule(1) : null}
-          />
-          <SuggestedCard
-            task={plan.suggested}
-            subtasks={subtasksForTask(subtasks, plan.suggested.id)}
-            spaces={spaces}
-            todayCommitments={todayCommitments}
-            now={now}
-            actions={actions}
-            onMoveRequest={setMoveTargetId}
-            onOpenDetails={setDetailTaskId}
-            onShareRequest={setShareTargetId}
-          />
-
-          {plan.todayList.length > 0 && (
-            <section className="section" aria-labelledby="today-also">
-              <h2 id="today-also" className="section-title">
-                Also today
-              </h2>
-              <ul className="task-list">
-                {plan.todayList.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    subtasks={subtasksForTask(subtasks, task.id)}
-                    spaces={spaces}
-                    now={now}
-                    actions={actions}
-                    onMoveRequest={setMoveTargetId}
-                    onOpenDetails={setDetailTaskId}
-                    onShareRequest={setShareTargetId}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {plan.anytimeList.length > 0 && (
-            <section className="section" aria-labelledby="today-anytime">
-              <h2 id="today-anytime" className="section-title">
-                Anytime
-              </h2>
-              <ul className="task-list">
-                {plan.anytimeList.map((task) => (
-                  <TaskRow
-                    key={task.id}
-                    task={task}
-                    subtasks={subtasksForTask(subtasks, task.id)}
-                    spaces={spaces}
-                    now={now}
-                    actions={actions}
-                    onMoveRequest={setMoveTargetId}
-                    onOpenDetails={setDetailTaskId}
-                    onShareRequest={setShareTargetId}
-                  />
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {plan.doneToday > 0 && (
-            <p className="done-summary">
-              <span aria-hidden="true">✓ </span>
-              {plan.doneToday} done today
-            </p>
-          )}
-        </>
-      )}
-
-      {showEmpty && (
-        <EmptyState
-          doneToday={plan.doneToday}
-          upcomingCount={plan.upcomingCount}
-          onAdd={onAdd}
-          onOpenAutoSchedule={
-            plan.upcomingCount > 0 && onOpenAutoSchedule ? () => onOpenAutoSchedule(3) : null
-          }
+      {/* Today's Recurring Commitments (WBS 1.3.2 — shown inline below 1024px; shown in right pane on >=1024px) */}
+      {!isDesktopSplit && todayCommitments.length > 0 && (
+        <TodayScheduleSection
+          todayCommitments={todayCommitments}
+          onOpenSchedule={onOpenSchedule}
         />
       )}
+
+      <div className={isDesktopSplit ? 'today-desktop-grid' : 'today-single-col'}>
+        <div className="today-primary-pane">
+          {hasActive && (
+            <>
+              <CapacityBar
+                plannedMinutes={plan.plannedMinutes}
+                commitmentMinutes={commitmentMinutes}
+                maxDailyMinutes={maxDailyMinutes}
+                onOpenAutoSchedule={onOpenAutoSchedule ? () => onOpenAutoSchedule(1) : null}
+              />
+              <SuggestedCard
+                task={plan.suggested}
+                subtasks={subtasksForTask(subtasks, plan.suggested.id)}
+                spaces={spaces}
+                todayCommitments={todayCommitments}
+                now={now}
+                isSelected={isDesktopSplit && detailTask?.id === plan.suggested.id}
+                actions={actions}
+                onMoveRequest={setMoveTargetId}
+                onOpenDetails={setDetailTaskId}
+                onShareRequest={setShareTargetId}
+              />
+
+              {plan.todayList.length > 0 && (
+                <section className="section" aria-labelledby="today-also">
+                  <h2 id="today-also" className="section-title">
+                    Also today
+                  </h2>
+                  <ul className="task-list">
+                    {plan.todayList.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        subtasks={subtasksForTask(subtasks, task.id)}
+                        spaces={spaces}
+                        now={now}
+                        isSelected={isDesktopSplit && detailTask?.id === task.id}
+                        actions={actions}
+                        onMoveRequest={setMoveTargetId}
+                        onOpenDetails={setDetailTaskId}
+                        onShareRequest={setShareTargetId}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {plan.anytimeList.length > 0 && (
+                <section className="section" aria-labelledby="today-anytime">
+                  <h2 id="today-anytime" className="section-title">
+                    Anytime
+                  </h2>
+                  <ul className="task-list">
+                    {plan.anytimeList.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        subtasks={subtasksForTask(subtasks, task.id)}
+                        spaces={spaces}
+                        now={now}
+                        isSelected={isDesktopSplit && detailTask?.id === task.id}
+                        actions={actions}
+                        onMoveRequest={setMoveTargetId}
+                        onOpenDetails={setDetailTaskId}
+                        onShareRequest={setShareTargetId}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {plan.doneToday > 0 && (
+                <p className="done-summary">
+                  <CheckIcon /> {plan.doneToday} done today
+                </p>
+              )}
+            </>
+          )}
+
+          {showEmpty && (
+            <EmptyState
+              doneToday={plan.doneToday}
+              upcomingCount={plan.upcomingCount}
+              onAdd={onAdd}
+              onOpenAutoSchedule={
+                plan.upcomingCount > 0 && onOpenAutoSchedule ? () => onOpenAutoSchedule(3) : null
+              }
+            />
+          )}
+        </div>
+
+        {isDesktopSplit && (
+          <aside className="today-detail-pane" aria-label="Task details and daily overview">
+            {detailTask && subtaskActions ? (
+              <TaskDetailSheet
+                key={detailTask.id}
+                inline
+                task={detailTask}
+                subtasks={detailSubtasks}
+                spaces={spaces}
+                existingTasks={tasks}
+                existingClasses={commitments}
+                onClose={() => setDetailTaskId(null)}
+                onSaveTask={actions.edit}
+                onUpdateShare={actions.updateShare}
+                onDropTask={actions.drop}
+                onAddSubtask={subtaskActions.add}
+                onToggleSubtask={subtaskActions.toggle}
+                onDeleteSubtask={subtaskActions.remove}
+                onOpenSpacesSettings={onOpenSpacesSettings}
+              />
+            ) : (
+              <TodayDesktopOverview
+                todayCommitments={todayCommitments}
+                profile={profile}
+                suggestedTask={plan.suggested}
+                onSelectTask={setDetailTaskId}
+                onOpenSchedule={onOpenSchedule}
+              />
+            )}
+          </aside>
+        )}
+      </div>
 
       {moveTarget && (
         <MoveSheet
@@ -303,7 +356,7 @@ export default function TodayScreen({
         />
       )}
 
-      {detailTask && subtaskActions && (
+      {!isDesktopSplit && detailTask && subtaskActions && (
         <TaskDetailSheet
           task={detailTask}
           subtasks={detailSubtasks}
@@ -324,6 +377,159 @@ export default function TodayScreen({
   )
 }
 
+function TodayScheduleSection({ todayCommitments, onOpenSchedule }) {
+  return (
+    <section className="section" aria-labelledby="today-fixed-schedule">
+      <div className="section-head">
+        <h2 id="today-fixed-schedule" className="section-title">
+          Today’s schedule ({todayCommitments.length})
+        </h2>
+        {onOpenSchedule && (
+          <button type="button" className="btn btn-quiet btn-sm" onClick={onOpenSchedule}>
+            Weekly view
+          </button>
+        )}
+      </div>
+      <div className="today-schedule-strip">
+        {todayCommitments.map((item) => {
+          const cat = categoryMeta(item.category)
+          return (
+            <div key={item.id} className="today-schedule-row">
+              <div>
+                <p className="schedule-time">
+                  {formatTimeRange(item.startTime, item.endTime)}
+                </p>
+                <p className="schedule-title">{item.title}</p>
+                {(item.courseCode || item.location) && (
+                  <p className="today-schedule-meta">
+                    {[
+                      item.courseCode && `# ${item.courseCode}`,
+                      item.location,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+              <span className="badge">
+                <CategoryIcon id={item.category} /> {cat.label}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+function TodayDesktopOverview({
+  todayCommitments,
+  profile,
+  suggestedTask,
+  onSelectTask,
+  onOpenSchedule,
+}) {
+  const roughness =
+    ROUGHNESS_LEVELS.find((item) => item.level === Number(profile?.roughnessLevel ?? 1)) ??
+    ROUGHNESS_LEVELS[1]
+
+  return (
+    <div className="today-overview-stack">
+      <section className="card today-overview-card" aria-labelledby="desktop-detail-placeholder">
+        <p className="eyebrow">Task breakdown & details</p>
+        <h2 id="desktop-detail-placeholder" className="section-title">
+          Select a task to break it into steps
+        </h2>
+        <p className="qa-hint" style={{ marginTop: 0 }}>
+          Click any task title or “Break into steps” on the left to edit subtasks, notes, or Hub sharing side by side.
+        </p>
+        {suggestedTask && onSelectTask && (
+          <div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => onSelectTask(suggestedTask.id)}
+            >
+              Open Suggested Next
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="card today-overview-card" aria-labelledby="desktop-today-classes">
+        <div className="section-head">
+          <h2 id="desktop-today-classes" className="section-title">
+            Today’s classes & commitments ({todayCommitments.length})
+          </h2>
+          {onOpenSchedule && (
+            <button type="button" className="btn btn-quiet btn-sm" onClick={onOpenSchedule}>
+              Weekly view
+            </button>
+          )}
+        </div>
+        {todayCommitments.length === 0 ? (
+          <p className="qa-hint" style={{ marginTop: 0 }}>
+            No fixed classes or recurring shifts today — open focus blocks all day.
+          </p>
+        ) : (
+          <div className="today-schedule-strip">
+            {todayCommitments.map((item) => {
+              const cat = categoryMeta(item.category)
+              return (
+                <div key={item.id} className="today-schedule-row">
+                  <div>
+                    <p className="schedule-time">
+                      {formatTimeRange(item.startTime, item.endTime)}
+                    </p>
+                    <p className="schedule-title">{item.title}</p>
+                    {(item.courseCode || item.location) && (
+                      <p className="today-schedule-meta">
+                        {[
+                          item.courseCode && `# ${item.courseCode}`,
+                          item.location,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </div>
+                  <span className="badge">
+                    <CategoryIcon id={item.category} /> {cat.label}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      {profile && (
+        <section className="card today-overview-card" aria-labelledby="desktop-reminder-style">
+          <h2 id="desktop-reminder-style" className="section-title">
+            Focus & reminder style
+          </h2>
+          <div className="badge-row">
+            <span className="badge badge-confirmed">
+              <CheckIcon /> {roughness.label}
+            </span>
+            <span className="badge">
+              <ClockIcon /> {profile.preferredSessionMinutes || 25}m focus blocks
+            </span>
+            {profile.quietHoursEnabled && (
+              <span className="badge">
+                Quiet {formatClockTime(profile.quietHoursStart)}–{formatClockTime(profile.quietHoursEnd)}
+              </span>
+            )}
+          </div>
+          <p className="qa-hint" style={{ marginTop: 0 }}>
+            {roughness.description}
+          </p>
+        </section>
+      )}
+    </div>
+  )
+}
+
 function ScreenHeader({ now, overMinutes = 0 }) {
   return (
     <header className="screen-header">
@@ -333,7 +539,7 @@ function ScreenHeader({ now, overMinutes = 0 }) {
       </div>
       {overMinutes > 0 && (
         <span className="auto-overload-pill" role="status">
-          <span aria-hidden="true">⚖️</span> Heavy pace · +{formatMinutes(overMinutes)}
+          <AlertIcon /> Heavy pace · +{formatMinutes(overMinutes)}
         </span>
       )}
     </header>
@@ -398,7 +604,7 @@ function CapacityBar({
           style={{ marginTop: 'var(--space-2)' }}
           onClick={onOpenAutoSchedule}
         >
-          <span aria-hidden="true">✨</span> Auto-schedule free time
+          Auto-schedule free time
         </button>
       )}
     </section>
@@ -427,7 +633,7 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
       )}
       {scheduledSlotLabel && (
         <span className="badge badge-confirmed">
-          <span aria-hidden="true">🕒</span> {scheduledSlotLabel}
+          <ClockIcon /> {scheduledSlotLabel}
         </span>
       )}
       {carried && (
@@ -437,7 +643,7 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
       )}
       {!carried && dueLabel && (
         <span className="badge">
-          <span aria-hidden="true">📅</span> {dueLabel}
+          <CalendarIcon /> {dueLabel}
         </span>
       )}
       {task.course && (
@@ -446,8 +652,7 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
         </span>
       )}
       <span className="badge">
-        <span aria-hidden="true">⏱</span>{' '}
-        {formatMinutes(task.estimatedMinutes || DEFAULT_ESTIMATE_MINUTES)}
+        <ClockIcon /> {formatMinutes(task.estimatedMinutes || DEFAULT_ESTIMATE_MINUTES)}
       </span>
       <ShareVisibilityPill
         visibility={task.visibility}
@@ -456,7 +661,7 @@ function TaskBadges({ task, spaces, now, onShareRequest }) {
         onClick={() => onShareRequest?.(task.id)}
       />
       <span className={`badge ${isMaybe ? 'badge-maybe' : 'badge-confirmed'}`}>
-        <span aria-hidden="true">{isMaybe ? '?' : '✓'}</span>{' '}
+        {isMaybe ? <span aria-hidden="true">?</span> : <CheckIcon />}{' '}
         {isMaybe ? 'Maybe' : 'Confirmed'}
       </span>
     </div>
@@ -469,10 +674,7 @@ function SubtaskCompactBar({ subtasks }) {
   return (
     <div className="subtask-progress">
       <div className="subtask-progress-row">
-        <span>
-          <span aria-hidden="true">✓ </span>
-          {progress.label}
-        </span>
+        <span>{progress.label}</span>
       </div>
       <div className="subtask-progress-track" aria-hidden="true">
         <div
@@ -492,7 +694,7 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
       <div className="task-actions">
         {showStart && (
           <button type="button" className="btn btn-primary" onClick={() => actions.start(task.id)}>
-            <span aria-hidden="true">▶</span> Start {STARTER_MINUTES}m
+            Start {STARTER_MINUTES}m
           </button>
         )}
         <button
@@ -500,10 +702,10 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
           className={`btn ${showStart ? 'btn-secondary' : 'btn-primary'}`}
           onClick={() => actions.done(task.id)}
         >
-          <span aria-hidden="true">✓</span> Done
+          Done
         </button>
         <button type="button" className="btn btn-secondary" onClick={() => onMoveRequest(task.id)}>
-          <span aria-hidden="true">→</span> Move
+          Move
         </button>
         <button
           type="button"
@@ -511,7 +713,7 @@ function TaskActions({ task, actions, onMoveRequest, onOpenDetails, hasSubtasks,
           onClick={() => actions.toggleCertainty(task.id)}
           aria-label={isMaybe ? 'Currently Maybe — tap to confirm' : 'Currently Confirmed — tap to mark as maybe'}
         >
-          <span aria-hidden="true">{isMaybe ? '✓' : '?'}</span> {isMaybe ? 'Confirm' : 'Mark Maybe'}
+          {isMaybe ? 'Confirm' : 'Mark Maybe'}
         </button>
       </div>
       <div className="task-secondary">
@@ -536,6 +738,7 @@ function SuggestedCard({
   spaces,
   todayCommitments,
   now,
+  isSelected = false,
   actions,
   onMoveRequest,
   onOpenDetails,
@@ -552,12 +755,23 @@ function SuggestedCard({
         ? nextUnfinishedStep.title
         : starterStepFor(task.title)
   return (
-    <section className="card card-suggested" aria-labelledby="suggested-title">
-      <p className="eyebrow">
-        <span aria-hidden="true">✦</span> Suggested next
-      </p>
+    <section
+      className={`card card-suggested${isSelected ? ' is-selected-card' : ''}`}
+      aria-labelledby="suggested-title"
+    >
+      <p className="eyebrow">Suggested next</p>
       <h2 id="suggested-title" className="suggested-title">
-        {task.title}
+        {onOpenDetails ? (
+          <button
+            type="button"
+            className="task-title-btn"
+            onClick={() => onOpenDetails(task.id)}
+          >
+            {task.title}
+          </button>
+        ) : (
+          task.title
+        )}
       </h2>
       <TaskBadges task={task} spaces={spaces} now={now} onShareRequest={onShareRequest} />
       <SubtaskCompactBar subtasks={subtasks} />
@@ -593,14 +807,27 @@ function TaskRow({
   subtasks,
   spaces,
   now,
+  isSelected = false,
   actions,
   onMoveRequest,
   onOpenDetails,
   onShareRequest,
 }) {
   return (
-    <li className="card">
-      <p className="task-title">{task.title}</p>
+    <li className={`card${isSelected ? ' is-selected-card' : ''}`}>
+      <p className="task-title">
+        {onOpenDetails ? (
+          <button
+            type="button"
+            className="task-title-btn"
+            onClick={() => onOpenDetails(task.id)}
+          >
+            {task.title}
+          </button>
+        ) : (
+          task.title
+        )}
+      </p>
       <TaskBadges task={task} spaces={spaces} now={now} onShareRequest={onShareRequest} />
       <SubtaskCompactBar subtasks={subtasks} />
       <TaskActions
@@ -619,7 +846,7 @@ function EmptyState({ doneToday, upcomingCount, onAdd, onOpenAutoSchedule }) {
   return (
     <section className="card empty-state" aria-labelledby="today-empty-title">
       <span className="empty-illustration" aria-hidden="true">
-        {wrappedUp ? '🌿' : '🌱'}
+        <BrandMarkIcon />
       </span>
       <h2 id="today-empty-title" className="empty-title">
         {wrappedUp ? 'You’ve wrapped up today' : 'A clear day — nice'}
@@ -636,11 +863,11 @@ function EmptyState({ doneToday, upcomingCount, onAdd, onOpenAutoSchedule }) {
       )}
       <div className="notice-actions" style={{ justifyContent: 'center' }}>
         <button type="button" className="btn btn-primary" onClick={onAdd}>
-          <span aria-hidden="true">+</span> Add a task
+          Add a task
         </button>
         {onOpenAutoSchedule && (
           <button type="button" className="btn btn-secondary" onClick={onOpenAutoSchedule}>
-            <span aria-hidden="true">✨</span> Auto-schedule free time
+            Auto-schedule free time
           </button>
         )}
       </div>

@@ -219,7 +219,7 @@ export function normalizeSpace(row = {}, membership = {}, memberCount = null) {
   return {
     id: String(row.id ?? row.space_id ?? membership.space_id ?? ''),
     name: String(row.name ?? row.space_name ?? 'Shared Space').trim() || 'Shared Space',
-    emoji: String(row.emoji ?? row.space_emoji ?? row.plate_emoji ?? '👥').trim() || '👥',
+    emoji: String(row.emoji ?? row.space_emoji ?? row.plate_emoji ?? '').trim(),
     theme: String(row.theme ?? row.theme_preset ?? 'sage'),
     defaultVisibility: validSpaceVisibility(row.default_visibility ?? row.defaultVisibility),
     memberCap: clampMemberCap(row.member_cap ?? row.max_members ?? row.memberCap ?? SPACE_MEMBER_CAP_DEFAULT, 2),
@@ -258,7 +258,7 @@ export function normalizeRosterMember(row = {}, space = null) {
       String(
         row.display_name ?? row.displayName ?? row.name ?? row.place_name ?? row.username ?? '',
       ).trim() || 'Huddle member',
-    emoji: String(row.emoji ?? row.plate_emoji ?? row.avatar_emoji ?? '🙂').trim() || '🙂',
+    emoji: String(row.emoji ?? row.plate_emoji ?? row.avatar_emoji ?? '').trim(),
     role,
     autoBusyClasses: asBool(row.auto_busy_classes ?? row.autoBusyClasses, true),
     sleepStart: normalizeClockTime(row.sleep_start ?? row.sleepStart, '23:00'),
@@ -411,7 +411,7 @@ export async function listMySpaces() {
  */
 export async function createSpace({ name, emoji, theme, defaultVisibility, memberCap }) {
   const cleanName = String(name || '').trim().slice(0, 40) || 'Squad Hub'
-  const cleanEmoji = emoji || '👥'
+  const cleanEmoji = String(emoji || '').trim()
   const cleanTheme = theme || 'sage'
   const cleanVis = validSpaceVisibility(defaultVisibility)
   const cleanCap = clampMemberCap(memberCap)
@@ -621,7 +621,7 @@ export async function getSpaceRoster(spaceId) {
       {
         user_id: LOCAL_PREVIEW_USER_ID,
         display_name: `${sessionDisplayName} (Preview)`,
-        emoji: knownSpace?.emoji ?? '🌿',
+        emoji: knownSpace?.emoji ?? '',
         role: 'creator',
         is_creator: true,
         auto_busy_classes: knownSpace?.autoBusyClasses ?? true,

@@ -1,4 +1,16 @@
 import { useId, useMemo, useRef, useState } from 'react'
+import {
+  AlertIcon,
+  BrandMarkIcon,
+  CalendarIcon,
+  CategoryIcon,
+  CheckIcon,
+  ClockIcon,
+  CloseIcon,
+  PinIcon,
+  RepeatIcon,
+  SparkIcon,
+} from './Icons'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import TimeInput from './TimeInput'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
@@ -120,7 +132,7 @@ function TrustBadge({ kind }) {
   if (kind === 'fact') {
     return (
       <span className="badge badge-fact">
-        <span aria-hidden="true">📌</span> Fact
+        <PinIcon /> Fact
       </span>
     )
   }
@@ -134,13 +146,13 @@ function TrustBadge({ kind }) {
   if (kind === 'missing-date') {
     return (
       <span className="badge badge-maybe">
-        <span aria-hidden="true">❔</span> No date stated
+        <span aria-hidden="true">?</span> No date stated
       </span>
     )
   }
   return (
     <span className="badge badge-ai-estimate">
-      <span aria-hidden="true">✨</span> AI Estimate
+      <SparkIcon /> AI Estimate
     </span>
   )
 }
@@ -163,8 +175,8 @@ function validateShareAgainstSpaces(rawShare, spaces) {
 /**
  * Editable AI Review Preview bottom sheet (WBS 2.2.3).
  * - Hooked into browser history (`popstate`) via `useBackToClose` for Android Back gesture.
- * - Clearly labels extracted facts (`📌 Fact`) separately from AI estimates (`✨ AI Estimate`).
- * - Defaults visibility to `🔒 Private`, with optional batch or per-item Push-to-Share to a Shared Space.
+ * - Clearly labels extracted facts (`Fact`) separately from AI estimates (`AI Estimate`).
+ * - Defaults visibility to `Private`, with optional batch or per-item Push-to-Share to a Shared Space.
  * - Preserves Endowed Progress by showing Step 1 ("Plan captured") pre-checked whenever subtasks exist.
  * - Persists every edit into `aiParseQueue` (`localStorage`) so accidental closes/refreshes never lose edits.
  */
@@ -236,7 +248,7 @@ export default function AiReviewPreviewSheet({
     return (
       <div className="sheet-root">
         <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
-        <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <section className="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           <div className="sheet-handle" aria-hidden="true" />
           <header className="sheet-header">
             <h2 id={titleId} className="sheet-title">
@@ -249,12 +261,12 @@ export default function AiReviewPreviewSheet({
               onClick={requestClose}
               aria-label="Close review preview"
             >
-              <span aria-hidden="true">✕</span>
+              <CloseIcon />
             </button>
           </header>
           <div className="empty-state" style={{ padding: 'var(--space-5) var(--space-3)' }}>
             <span className="empty-illustration" aria-hidden="true">
-              🌿
+              <BrandMarkIcon />
             </span>
             <p className="empty-title">No draft waiting right now</p>
             <p className="empty-body">
@@ -434,7 +446,7 @@ export default function AiReviewPreviewSheet({
   return (
     <div className="sheet-root">
       <div className="sheet-backdrop" onClick={requestClose} aria-hidden="true" />
-      <section className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <section className="sheet sheet-wide" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="sheet-handle" aria-hidden="true" />
         <header className="sheet-header">
           <div>
@@ -448,11 +460,15 @@ export default function AiReviewPreviewSheet({
           <button
             ref={closeBtnRef}
             type="button"
-            className="icon-btn"
+            className="icon-btn close-with-kbd"
             onClick={requestClose}
             aria-label="Close review preview"
+            title="Close (Esc)"
           >
-            <span aria-hidden="true">✕</span>
+            <kbd className="kbd-hint" aria-hidden="true">
+              Esc
+            </kbd>
+            <CloseIcon />
           </button>
         </header>
 
@@ -494,7 +510,7 @@ export default function AiReviewPreviewSheet({
               <div className="section-head">
                 <div>
                   <h3 className="section-title">
-                    <span aria-hidden="true">🔁 </span>Recurring Weekly Schedule ({recurringClasses.length})
+                    Recurring Weekly Schedule ({recurringClasses.length})
                   </h3>
                   <p className="qa-hint" style={{ marginTop: 2 }}>
                     Saves as weekly commitments (Busy Only by default for Hub sync)
@@ -514,7 +530,7 @@ export default function AiReviewPreviewSheet({
               {recurringConflicts.size > 0 && (
                 <div className="ai-warnings-box" role="status">
                   <p className="ai-warnings-title">
-                    <span aria-hidden="true">⚖️</span> Overlap or duplicate check ({recurringConflicts.size})
+                    <AlertIcon /> Overlap or duplicate check ({recurringConflicts.size})
                   </p>
                   <p style={{ marginTop: 4 }}>
                     Some selected rows overlap each other or match an existing weekly commitment. You can uncheck or adjust them below.
@@ -559,12 +575,12 @@ export default function AiReviewPreviewSheet({
 
                         <div className="badge-row">
                           <span className="badge badge-started">
-                            <span aria-hidden="true">🔁</span> Weekly
+                            <RepeatIcon /> Weekly
                           </span>
                           <TrustBadge kind={badgeKind} />
                           {hasHalfHourBorder && row.included && (
                             <span className="badge badge-maybe">
-                              <span aria-hidden="true">🕒</span> Check border time
+                              <ClockIcon /> Check border time
                             </span>
                           )}
                         </div>
@@ -584,7 +600,7 @@ export default function AiReviewPreviewSheet({
                             <div className="ai-row-warn-list" role="alert">
                               {rowWarnings.map((msg, wIdx) => (
                                 <p key={`${row.id}-warn-${wIdx}`} className="badge badge-maybe ai-row-warn-badge">
-                                  <span aria-hidden="true">⚠</span> {msg}
+                                  <AlertIcon /> {msg}
                                 </p>
                               ))}
                             </div>
@@ -627,7 +643,7 @@ export default function AiReviewPreviewSheet({
                               >
                                 {COMMITMENT_CATEGORIES.map((cat) => (
                                   <option key={cat.id} value={cat.id}>
-                                    {cat.icon} {cat.label}
+                                    {cat.label}
                                   </option>
                                 ))}
                               </select>
@@ -833,7 +849,6 @@ export default function AiReviewPreviewSheet({
 
                   {!item.included ? (
                     <p className="ai-excluded-summary">
-                      <span aria-hidden="true">{categoryMeta.icon} </span>
                       <span>{categoryMeta.label} · </span>
                       <span className="ai-excluded-title">{item.title || 'Untitled task'}</span>
                       {formattedDuePreview ? ` · ${formattedDuePreview}` : ''} — skipped on save
@@ -856,7 +871,7 @@ export default function AiReviewPreviewSheet({
                               setOpenCategoryItemId((prev) => (prev === item.id ? null : item.id))
                             }
                           >
-                            <span aria-hidden="true">{categoryMeta.icon}</span>
+                            <CategoryIcon id={categoryMeta.id} />
                             <span>{categoryMeta.label}</span>
                             <span className="ai-category-caret" aria-hidden="true">
                               {isCategoryPickerOpen ? '▴' : '▾'}
@@ -894,11 +909,11 @@ export default function AiReviewPreviewSheet({
                                     setOpenCategoryItemId(null)
                                   }}
                                 >
-                                  <span aria-hidden="true">{option.icon}</span>
+                                  <CategoryIcon id={option.id} />
                                   <span>{option.label}</span>
                                   {isSelected && (
                                     <span className="ai-category-check" aria-hidden="true">
-                                      ✓
+                                      <CheckIcon />
                                     </span>
                                   )}
                                 </button>
@@ -1015,7 +1030,7 @@ export default function AiReviewPreviewSheet({
                           <div className="ai-date-subrow">
                             {formattedDuePreview && (
                               <span className="qa-hint" style={{ marginTop: 0 }}>
-                                📅 {formattedDuePreview}
+                                <CalendarIcon /> {formattedDuePreview}
                               </span>
                             )}
                             <div className="ai-date-clear-btns">
@@ -1128,7 +1143,7 @@ export default function AiReviewPreviewSheet({
                               })
                             }
                           >
-                            <span aria-hidden="true">✓ </span>Confirmed
+                            Confirmed
                           </button>
                           <button
                             type="button"
@@ -1141,7 +1156,7 @@ export default function AiReviewPreviewSheet({
                               })
                             }
                           >
-                            <span aria-hidden="true">? </span>Maybe
+                            Maybe
                           </button>
                         </div>
                       </fieldset>
@@ -1230,7 +1245,7 @@ export default function AiReviewPreviewSheet({
                                   onClick={() => handleRemoveSubtask(item.id, stepIdx)}
                                   aria-label={`Remove step ${stepText || stepIdx + 2}`}
                                 >
-                                  <span aria-hidden="true">✕</span>
+                                  <CloseIcon />
                                 </button>
                               </li>
                             ))}
@@ -1312,7 +1327,7 @@ export default function AiReviewPreviewSheet({
               className="btn btn-primary btn-block"
               disabled={totalValidToSave === 0 || hasBlankIncludedTitle || hasInvalidIncludedClass}
             >
-              <span aria-hidden="true">✓</span> Approve & Save{' '}
+              Approve & Save{' '}
               {[
                 validIncludedClasses.length > 0
                   ? `${validIncludedClasses.length} weekly`

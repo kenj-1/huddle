@@ -3,12 +3,15 @@ import AiParseBanner from './components/AiParseBanner'
 import AiReviewPreviewSheet from './components/AiReviewPreviewSheet'
 import AuthSheet from './components/AuthSheet'
 import AutoScheduleSheet from './components/AutoScheduleSheet'
+import { BrandMarkIcon, CheckIcon, CloseIcon, CloudIcon } from './components/Icons'
 import JoinSpaceSheet from './components/JoinSpaceSheet'
 import QuickAddSheet from './components/QuickAddSheet'
+import ReminderBanner from './components/ReminderBanner'
 import SmartPasteSheet from './components/SmartPasteSheet'
 import UndoToast from './components/UndoToast'
+import WelcomeLandingView from './components/WelcomeLandingView'
 import { useAiParseQueue } from './hooks/useAiParseQueue'
-import { replaceOverlayInHistory } from './hooks/useBackToClose'
+import { hasActiveOverlay, replaceOverlayInHistory } from './hooks/useBackToClose'
 import HubScreen from './screens/HubScreen'
 import MyPlannerScreen from './screens/MyPlannerScreen'
 import SettingsScreen from './screens/SettingsScreen'
@@ -19,14 +22,17 @@ import {
   updateAiDraft,
 } from './services/aiParseQueue'
 import {
+  clearMutationQueue,
   enqueueMutation,
   flushMutationQueue,
+  getJustSyncedCount,
   getPendingCount,
   hasPendingFor,
   installMutationQueueAutoFlush,
   isFlushing,
   pendingIdsFor,
   runOrEnqueue,
+  setMutationQueueUser,
   subscribeMutationQueue,
 } from './services/mutationQueue'
 import {
@@ -66,8 +72,24 @@ import {
   clearCategoryMemory,
   setCategoryMemoryUser,
 } from './utils/categoryMemory'
+import {
+  clearDurationCalibration,
+  recordActualDuration,
+  setDurationCalibrationUser,
+} from './utils/durationCalibration'
 import { addDays, startOfDay } from './utils/dates'
 import { DEFAULT_PROFILE, normalizeProfile } from './utils/profileModel'
+import {
+  canSendNotification,
+  clearReminderHistory,
+  formatReminderCopy,
+  isInQuietOrBusyWindow,
+  readReminderHistory,
+  recordReminderDismissed,
+  recordReminderSent,
+  setReminderHistoryUser,
+  tryShowLocalNotification,
+} from './utils/reminderPolicy'
 import {
   cleanInviteCode,
   describeShare,
@@ -172,9 +194,16 @@ export default function App() {
   const [spaces, setSpaces] = useState(() => readSpacesCache(null))
   const [spacesState, setSpacesState] = useState({ status: 'ready', error: null })
   const [user, setUser] = useState(null)
+  const [authResolved, setAuthResolved] = useState(() => !canReachCloud())
   const [localPreviewDismissed, setLocalPreviewDismissed] = useState(() =>
     Boolean(readJSON(STORAGE_KEYS.localPreview, false)),
   )
+  const [welcomeDismissed, setWelcomeDismissed] = useState(() =>
+    Boolean(
+      readJSON(STORAGE_KEYS.welcomeSeen, false) || readJSON(STORAGE_KEYS.localPreview, false),
+    ),
+  )
+  const [aboutModalOpen, setAboutModalOpen] = useState(false)
 
   const [loadState, setLoadState] = useState(() => ({
     status:
@@ -198,15 +227,18 @@ export default function App() {
   const [authModal, setAuthModal] = useState(null) // null | 'signin' | 'signup'
   const [joinPrompt, setJoinPrompt] = useState(consumeInitialJoinDeepLink)
   const [toast, setToast] = useState(null)
+  const [calibrationPrompt, setCalibrationPrompt] = useState(null)
   const aiQueue = useAiParseQueue()
   const [appConfig, setAppConfig] = useState(() => readJSON(STORAGE_KEYS.appConfig, {}) ?? {})
   const [dismissedBanner, setDismissedBanner] = useState(() =>
     readJSON(STORAGE_KEYS.dismissedBanner, ''),
   )
+  const [activeReminderTaskId, setActiveReminderTaskId] = useState(null)
   const [checkingMaintenance, setCheckingMaintenance] = useState(false)
   const [queueSnapshot, setQueueSnapshot] = useState(() => ({
     pending: getPendingCount(),
     flushing: isFlushing() ? getPendingCount() : 0,
+    justSynced: getJustSyncedCount(),
   }))
 
   const lastSyncAtRef = useRef(0)
@@ -223,7 +255,42 @@ export default function App() {
     userRef.current = user
     setSpaceSessionUser(user)
     setCategoryMemoryUser(user)
+    setReminderHistoryUser(user)
+    setDurationCalibrationUser(user)
+    setMutationQueueUser(user?.id ?? null)
   }, [user])
+
+  // Auto-dismiss optional actual-duration chip bar after 9 seconds.
+  useEffect(() => {
+    if (!calibrationPrompt?.id) return undefined
+    const timer = window.setTimeout(() => setCalibrationPrompt(null), 9000)
+    return () => window.clearTimeout(timer)
+  }, [calibrationPrompt?.id])
+
+  // Opt-in gentle reminder check (never fires without explicit opt-in or during quiet/busy hours).
+  useEffect(() => {
+    if (!profile.remindersEnabled || profile.roughnessLevel === 0) return undefined
+    const timer = window.setTimeout(() => {
+      const now = new Date()
+      if (isInQuietOrBusyWindow(now, profile, commitments, tasks)) return
+      const history = readReminderHistory()
+      const candidate = tasks.find((task) =>
+        canSendNotification({
+          task,
+          history,
+          maxDaily: profile.dailyNudgeCap,
+          profileRoughness: profile.roughnessLevel,
+          now,
+        }),
+      )
+      if (!candidate) return
+      recordReminderSent(candidate.id, now)
+      setActiveReminderTaskId(candidate.id)
+      const copy = formatReminderCopy(candidate)
+      tryShowLocalNotification(copy.title, copy.body, `huddle-task-${candidate.id}`)
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [profile, tasks, commitments])
 
   // Subscribe to mutationQueue status & install automatic online/load flush (zero polling).
   useEffect(() => {
@@ -312,6 +379,7 @@ export default function App() {
           explicitUser !== undefined ? explicitUser : await withTimeout(getSessionUser())
         setSpaceSessionUser(sessionUser)
         setUser(sessionUser)
+        setAuthResolved(true)
 
         const config = await withTimeout(fetchAppConfig()).catch(() => null)
         if (config && Object.keys(config).length > 0) {
@@ -374,6 +442,7 @@ export default function App() {
           error: `${error?.message || 'Something went wrong.'} Your saved plan on this device is safe.`,
         })
       } finally {
+        setAuthResolved(true)
         syncingRef.current = false
       }
     },
@@ -702,8 +771,11 @@ export default function App() {
   const handleAuthenticated = async (signedUser, mode) => {
     setSpaceSessionUser(signedUser)
     setUser(signedUser)
+    setAuthResolved(true)
     setLocalPreviewDismissed(true)
+    setWelcomeDismissed(true)
     writeJSON(STORAGE_KEYS.localPreview, true)
+    writeJSON(STORAGE_KEYS.welcomeSeen, true)
     await syncFromCloud(signedUser)
 
     const pendingCode = cleanInviteCode(readJSON(STORAGE_KEYS.pendingJoin, ''))
@@ -742,18 +814,40 @@ export default function App() {
 
   const handleContinueLocal = () => {
     setLocalPreviewDismissed(true)
+    setWelcomeDismissed(true)
     writeJSON(STORAGE_KEYS.localPreview, true)
+    writeJSON(STORAGE_KEYS.welcomeSeen, true)
   }
 
   const handleSignOut = async () => {
     const signedOutUid = user?.id ?? null
     await signOutUser().catch(() => null)
     clearCategoryMemory(signedOutUid)
+    clearReminderHistory(signedOutUid)
+    clearDurationCalibration(signedOutUid)
+    clearMutationQueue()
     setCategoryMemoryUser(null)
+    setReminderHistoryUser(null)
+    setActiveReminderTaskId(null)
+    setDurationCalibrationUser(null)
+    setMutationQueueUser(null)
     setSpaceSessionUser(null)
+    // Clear user-specific local caches so shared browsers never flash a previous account's data.
+    removeKey(STORAGE_KEYS.tasks)
+    removeKey(STORAGE_KEYS.subtasks)
+    removeKey(STORAGE_KEYS.commitments)
+    removeKey(STORAGE_KEYS.rosterCache)
+    removeKey(STORAGE_KEYS.hubFeedCache)
+    removeKey(STORAGE_KEYS.hubBusyCache)
+    removeKey(STORAGE_KEYS.quickAddDraft)
+    removeKey(STORAGE_KEYS.smartPasteDraft)
+    setTasks([])
+    setSubtasks([])
+    setCommitments([])
+    setCalibrationPrompt(null)
     setUser(null)
     setSpaces(readSpacesCache(null))
-    showUndo('Signed out. Local preview stays active on this device.')
+    showUndo('Signed out and cleared cached data on this device.')
   }
 
   /* ---------- Profile Mutations (Immediate Save + 5s Undo) ---------- */
@@ -816,6 +910,13 @@ export default function App() {
           { status: 'done', completedAt: new Date().toISOString() },
           `Done: “${shortTitle(task.title)}”. Nice work.`,
         )
+        setCalibrationPrompt({
+          id: `${Date.now()}-${task.id}`,
+          taskId: task.id,
+          course: task.course || '',
+          category: task.category || 'task',
+          estimatedMinutes: task.estimatedMinutes || profile.preferredSessionMinutes || 25,
+        })
       }
     },
     start: (taskId) => {
@@ -1389,6 +1490,37 @@ export default function App() {
     setQuickAddModal({ open: true, prefill: isPlainPrefill ? prefillOrEvent : null })
   }, [])
   const closeQuickAdd = useCallback(() => setQuickAddModal({ open: false, prefill: null }), [])
+
+  const showUnauthenticatedWelcome =
+    authResolved &&
+    !user &&
+    !welcomeDismissed &&
+    !localPreviewDismissed &&
+    tasks.length === 0 &&
+    commitments.length === 0 &&
+    !joinPrompt.open
+
+  // Light desktop keyboard shortcuts: `q` / `n` opens Quick Add when no form field or modal is active.
+  useEffect(() => {
+    const handleGlobalKeyDown = (event) => {
+      if (showUnauthenticatedWelcome || aboutModalOpen) return
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.closest('input, textarea, select, [contenteditable="true"]'))
+      ) {
+        return
+      }
+      if (event.key === 'q' || event.key === 'Q' || event.key === 'n' || event.key === 'N') {
+        if (quickAddModal.open || hasActiveOverlay()) return
+        event.preventDefault()
+        openQuickAdd()
+      }
+    }
+    window.addEventListener('keydown', handleGlobalKeyDown)
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown)
+  }, [openQuickAdd, quickAddModal.open, showUnauthenticatedWelcome, aboutModalOpen])
   const openSmartPaste = useCallback(
     (draftId = null) => setSmartPasteModal({ open: true, draftId }),
     [],
@@ -1481,14 +1613,15 @@ export default function App() {
 
   const showQueuePill =
     queueSnapshot.flushing > 0 ||
-    (queueSnapshot.pending > 0 && (Boolean(user) || !isOnline))
+    (queueSnapshot.pending > 0 && (Boolean(user) || !isOnline)) ||
+    queueSnapshot.justSynced > 0
 
   if (maintenanceMode) {
     return (
       <div className="app-shell maintenance-shell">
         <section className="card empty-state" aria-labelledby="maintenance-heading">
           <span className="empty-illustration" aria-hidden="true">
-            🌿
+            <BrandMarkIcon />
           </span>
           <h1 id="maintenance-heading" className="empty-title">
             Huddle is taking a quick breather
@@ -1515,12 +1648,128 @@ export default function App() {
     )
   }
 
+  if (showUnauthenticatedWelcome) {
+    return (
+      <>
+        <WelcomeLandingView
+          isModal={false}
+          user={null}
+          appVersion={appVersion}
+          canUseCloud={isNeonConfigured()}
+          onGetStarted={() => setAuthModal('signup')}
+          onSignIn={() => setAuthModal('signin')}
+          onContinueOffline={handleContinueLocal}
+          onShowToast={showUndo}
+        />
+        <UndoToast toast={toast} onDismiss={dismissToast} />
+        {authModal && (
+          <AuthSheet
+            initialMode={authModal}
+            onClose={closeAuth}
+            onAuthenticated={handleAuthenticated}
+            onContinueLocal={handleContinueLocal}
+          />
+        )}
+      </>
+    )
+  }
+
   return (
     <div className="app-shell">
+      {/* Persistent Desktop Left Navigation Rail (>=768px / >=1024px, WBS 3.5.1) */}
+      <aside className="desktop-rail" aria-label="Desktop navigation">
+        <div className="rail-top">
+          <div className="rail-brand">
+            <span className="rail-brand-mark" aria-hidden="true">
+              <BrandMarkIcon />
+            </span>
+            <div className="rail-brand-copy">
+              <span className="rail-brand-name">Huddle</span>
+              <span className="rail-brand-place">
+                {profile.plateEmoji ? `${profile.plateEmoji} ` : ''}
+                {profile.placeName}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="rail-add-btn"
+            onClick={openQuickAdd}
+            aria-haspopup="dialog"
+            aria-label="Add a task (Shortcut: Q)"
+            title="Quick add task (Q or N)"
+          >
+            <span className="rail-add-label">
+              <AddIcon />
+              <span>Add</span>
+            </span>
+            <kbd className="kbd-hint kbd-hint-on-primary" aria-hidden="true">
+              Q
+            </kbd>
+          </button>
+
+          <nav className="rail-nav" aria-label="Primary sections">
+            <RailNavButton
+              label="Today"
+              icon={<TodayIcon />}
+              active={activeTab === 'today'}
+              onClick={() => switchTab('today')}
+            />
+            <RailNavButton
+              label="My Planner"
+              icon={<PlannerIcon />}
+              active={activeTab === 'planner'}
+              onClick={() => switchTab('planner')}
+            />
+            <RailNavButton
+              label="Hub"
+              icon={<HubIcon />}
+              active={activeTab === 'hub'}
+              onClick={() => switchTab('hub')}
+            />
+          </nav>
+        </div>
+
+        <div className="rail-footer">
+          {user ? (
+            <button
+              type="button"
+              className="rail-sync-btn is-signed-in"
+              onClick={() => openSettings('my_place')}
+              aria-label="Cloud sync active — open account settings"
+            >
+              <CloudIcon />
+              <span>{isOnline ? 'Cloud synced' : 'Offline mode'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rail-sync-btn"
+              onClick={() => setAuthModal('signin')}
+            >
+              <CloudIcon />
+              <span>Sign in to sync</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`rail-nav-item${settingsModal ? ' is-active' : ''}`}
+            onClick={() => openSettings('my_place')}
+          >
+            <span className="rail-nav-icon">
+              <GearIcon />
+            </span>
+            <span>Settings</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="app-workspace">
       {showAnnouncement && (
         <div className="announcement-banner" role="region" aria-label="Announcement">
           <p className="announcement-copy">
-            <span aria-hidden="true">📣</span>
             <span>{announcementBanner}</span>
           </p>
           <button
@@ -1529,7 +1778,7 @@ export default function App() {
             onClick={handleDismissBanner}
             aria-label="Dismiss announcement"
           >
-            <span aria-hidden="true">✕</span>
+            <CloseIcon />
           </button>
         </div>
       )}
@@ -1542,7 +1791,7 @@ export default function App() {
           onClick={() => openSettings('my_place')}
           aria-label={`Open ${profile.placeName} settings`}
         >
-          <span aria-hidden="true">{profile.plateEmoji}</span>
+          {profile.plateEmoji && <span aria-hidden="true">{profile.plateEmoji}</span>}
           <span className="place-chip-name">{profile.placeName}</span>
         </button>
 
@@ -1554,7 +1803,7 @@ export default function App() {
               onClick={() => openSettings('my_place')}
               aria-label="Cloud sync active — open account settings"
             >
-              <span aria-hidden="true">☁︎</span>
+              <CloudIcon />
               <span>{isOnline ? 'Synced' : 'Offline'}</span>
             </button>
           ) : (
@@ -1581,23 +1830,39 @@ export default function App() {
       {/* Subtle non-blocking mutation queue pill (WBS 3.1.3) */}
       {showQueuePill && (
         <div className="queue-pill-wrap" role="status" aria-live="polite">
-          <div className="queue-pill">
-            <span aria-hidden="true">{queueSnapshot.flushing > 0 ? '⟳' : '☁︎'}</span>
+          <div
+            className={`queue-pill${
+              queueSnapshot.flushing === 0 && queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0
+                ? ' is-synced'
+                : ''
+            }`}
+          >
+            <span aria-hidden="true">
+              {queueSnapshot.flushing > 0 ? (
+                '⟳'
+              ) : queueSnapshot.pending === 0 && queueSnapshot.justSynced > 0 ? (
+                <CheckIcon />
+              ) : (
+                <CloudIcon />
+              )}
+            </span>
             <span>
               {queueSnapshot.flushing > 0
-                ? `Syncing ${queueSnapshot.flushing} offline ${
+                ? `Syncing ${queueSnapshot.flushing} ${
                     queueSnapshot.flushing === 1 ? 'change' : 'changes'
                   }...`
-                : `${queueSnapshot.pending} queued offline`}
+                : queueSnapshot.pending > 0
+                  ? `${queueSnapshot.pending} queued offline`
+                  : 'All changes synced'}
             </span>
           </div>
-          {isOnline && queueSnapshot.flushing === 0 && (
+          {isOnline && queueSnapshot.flushing === 0 && queueSnapshot.pending > 0 && (
             <button
               type="button"
               className="btn btn-quiet btn-sm"
               onClick={() => {
                 const executors = buildAllExecutors(user?.id)
-                if (executors) flushMutationQueue(executors).catch(() => null)
+                if (executors) flushMutationQueue(executors, { force: true }).catch(() => null)
               }}
             >
               Sync now
@@ -1605,6 +1870,48 @@ export default function App() {
           )}
         </div>
       )}
+
+      {/* Subtle opt-in transition reminder card (WBS 3.2.1) */}
+      {(() => {
+        const reminderTask =
+          profile.remindersEnabled && activeReminderTaskId
+            ? tasks.find(
+                (t) =>
+                  t.id === activeReminderTaskId &&
+                  t.status !== 'done' &&
+                  t.status !== 'dropped',
+              ) ?? null
+            : null
+        if (!reminderTask) return null
+        return (
+          <ReminderBanner
+            task={reminderTask}
+            onStart={(task) => {
+              setActiveReminderTaskId(null)
+              taskActions.start(task.id)
+            }}
+            onMoveLater={(task) => {
+              setActiveReminderTaskId(null)
+              handleShiftTaskToTomorrow(task.id)
+            }}
+            onDrop={(task) => {
+              setActiveReminderTaskId(null)
+              taskActions.drop(task.id)
+            }}
+            onDismiss={(task) => {
+              setActiveReminderTaskId(null)
+              recordReminderDismissed(task.id)
+              setTasks((current) =>
+                current.map((t) =>
+                  t.id === task.id
+                    ? { ...t, ignoredPingCount: (Number(t.ignoredPingCount) || 0) + 1 }
+                    : t,
+                ),
+              )
+            }}
+          />
+        )
+      })()}
 
       {/* Calm, non-blocking background AI parse status banner (WBS 2.2.1) */}
       {!smartPasteModal.open && !reviewDraftId && aiQueue.primaryDraft && (
@@ -1627,6 +1934,7 @@ export default function App() {
             subtasks={subtasks}
             commitments={commitments}
             spaces={spaces}
+            profile={profile}
             maxDailyMinutes={profile.maxDailyWorkloadMinutes}
             isOnline={isOnline}
             showAuthBanner={!user && !localPreviewDismissed && isNeonConfigured()}
@@ -1686,11 +1994,56 @@ export default function App() {
         )}
 
         <footer className="app-footer">
-          <span className="version-badge" aria-label={`Huddle version ${appVersion}`}>
-            <span aria-hidden="true">●</span> Huddle v{appVersion}
-          </span>
+          <button
+            type="button"
+            className="version-badge version-badge-btn"
+            onClick={() => setAboutModalOpen(true)}
+            aria-label={`About, Install & Releases — Huddle version ${appVersion}`}
+          >
+            <span aria-hidden="true">●</span> About & Install · v{appVersion}
+          </button>
         </footer>
       </main>
+      </div>
+
+      {/* Optional, non-blocking actual-duration chip bar for completion calibration (WBS 3.3.1) */}
+      {calibrationPrompt && (
+        <div
+          className="calibration-bar"
+          role="region"
+          aria-label="Log actual task duration (optional)"
+        >
+          <span className="calibration-label">Took ~</span>
+          <div className="calibration-chips">
+            {[15, 25, 45].map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                className="calibration-chip"
+                onClick={() => {
+                  recordActualDuration({
+                    course: calibrationPrompt.course,
+                    category: calibrationPrompt.category,
+                    estimatedMinutes: calibrationPrompt.estimatedMinutes,
+                    actualMinutes: minutes,
+                  })
+                  setCalibrationPrompt(null)
+                  showUndo(`Noted ~${minutes}m for future estimates.`)
+                }}
+              >
+                {minutes}m
+              </button>
+            ))}
+            <button
+              type="button"
+              className="calibration-chip is-skip"
+              onClick={() => setCalibrationPrompt(null)}
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
 
       <UndoToast toast={toast} onDismiss={dismissToast} />
 
@@ -1721,11 +2074,12 @@ export default function App() {
             onClick={openQuickAdd}
             aria-haspopup="dialog"
             aria-label="Add a task"
+            title="Add a task (Q)"
           >
             <span className="nav-icon">
               <AddIcon />
             </span>
-            <span aria-hidden="true">+ Add</span>
+            <span aria-hidden="true">Add</span>
           </button>
         </div>
       </nav>
@@ -1798,6 +2152,8 @@ export default function App() {
           spaces={spaces}
           spacesStatus={spacesState.status}
           spacesError={spacesState.error}
+          tasks={tasks}
+          commitments={commitments}
           spaceActions={spaceActions}
           onShowToast={showUndo}
           onClose={closeSettings}
@@ -1805,7 +2161,22 @@ export default function App() {
           onRefreshSpaces={() => refreshSpaces()}
           onUpdateProfile={handleUpdateProfile}
           onOpenAuth={(mode) => setAuthModal(mode || 'signin')}
+          onOpenAbout={() => setAboutModalOpen(true)}
           onSignOut={handleSignOut}
+        />
+      )}
+
+      {aboutModalOpen && (
+        <WelcomeLandingView
+          isModal
+          user={user}
+          appVersion={appVersion}
+          canUseCloud={isNeonConfigured()}
+          onGetStarted={() => setAuthModal('signup')}
+          onSignIn={() => setAuthModal('signin')}
+          onContinueOffline={handleContinueLocal}
+          onClose={() => setAboutModalOpen(false)}
+          onShowToast={showUndo}
         />
       )}
 
@@ -1854,6 +2225,20 @@ function NavButton({ label, icon, active, onClick }) {
       onClick={onClick}
     >
       <span className="nav-icon">{icon}</span>
+      <span>{label}</span>
+    </button>
+  )
+}
+
+function RailNavButton({ label, icon, active, onClick }) {
+  return (
+    <button
+      type="button"
+      className={`rail-nav-item${active ? ' is-active' : ''}`}
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+    >
+      <span className="rail-nav-icon">{icon}</span>
       <span>{label}</span>
     </button>
   )
