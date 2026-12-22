@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { combineDateAndTime, toDateInputValue, toTimeInputValue } from '../utils/dates'
+import { getCalibrationSuggestion, recordActualDuration } from '../utils/durationCalibration'
 import { describeShare, normalizeShare } from '../utils/spaceModel'
 import { DEFAULT_COURSE, getSubtaskProgress } from '../utils/taskModel'
 import { getTaskSuggestions } from '../utils/taskSuggestions'
@@ -47,6 +48,8 @@ export default function TaskDetailSheet({
   const [stepDraft, setStepDraft] = useState('')
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
   const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
+  const [actualLoggedMinutes, setActualLoggedMinutes] = useState(null)
+  const [dismissedCalibration, setDismissedCalibration] = useState(false)
 
   const titleId = useId()
   const stepInputRef = useRef(null)
@@ -430,6 +433,58 @@ export default function TaskDetailSheet({
                 </button>
               ))}
             </div>
+            {(() => {
+              if (dismissedCalibration) return null
+              const cal = getCalibrationSuggestion({
+                course,
+                category: task.category || 'task',
+                currentEstimate: estimatedMinutes,
+              })
+              if (!cal) return null
+              return (
+                <div className="calibration-suggest-row">
+                  <span className="calibration-suggest-text">{cal.message}</span>
+                  <button
+                    type="button"
+                    className="suggest-chip suggest-chip-accent"
+                    onClick={() => {
+                      setEstimatedMinutes(cal.suggestedMinutes)
+                      setDismissedCalibration(true)
+                    }}
+                  >
+                    Apply ~{cal.suggestedMinutes}m
+                  </button>
+                </div>
+              )
+            })()}
+            {task.status === 'done' && (
+              <div className="calibration-suggest-row">
+                <span className="calibration-suggest-text">
+                  {actualLoggedMinutes
+                    ? `Logged ~${actualLoggedMinutes}m actual`
+                    : 'Actual time (optional):'}
+                </span>
+                {!actualLoggedMinutes &&
+                  [15, 25, 45].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      className="calibration-chip"
+                      onClick={() => {
+                        recordActualDuration({
+                          course,
+                          category: task.category || 'task',
+                          estimatedMinutes,
+                          actualMinutes: mins,
+                        })
+                        setActualLoggedMinutes(mins)
+                      }}
+                    >
+                      {mins}m
+                    </button>
+                  ))}
+              </div>
+            )}
           </fieldset>
 
           <fieldset className="option-group">

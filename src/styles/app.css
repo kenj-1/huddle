@@ -1621,6 +1621,12 @@ textarea.text-input {
   font-weight: 650;
 }
 
+.queue-pill.is-synced {
+  background: var(--color-accent-soft);
+  border-color: var(--color-primary);
+  color: var(--color-primary-text);
+}
+
 /* ---------- Opt-In Gentle Reminders & Summary Preview (WBS 3.2.1) ---------- */
 .reminder-banner {
   margin: var(--space-2) var(--space-4) 0;
@@ -1696,6 +1702,73 @@ textarea.text-input {
 .summary-preview-meta {
   margin: 6px 0 0;
   font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+/* ---------- Completion History Calibration (WBS 3.3.1) ---------- */
+.calibration-bar {
+  position: fixed;
+  left: max(var(--space-3), var(--safe-left));
+  right: max(var(--space-3), var(--safe-right));
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 68px);
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm);
+  animation: huddle-rise-in var(--dur-base) var(--ease-out);
+}
+
+.calibration-label {
+  flex: none;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.calibration-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.calibration-chip {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.calibration-chip.is-skip {
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.calibration-suggest-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.calibration-suggest-text {
+  font-size: var(--font-size-sm);
   color: var(--color-text-muted);
 }
 

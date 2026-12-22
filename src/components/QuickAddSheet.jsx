@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import ShareVisibilitySheet, { ShareVisibilityPill } from './ShareVisibilitySheet'
 import { useBackToClose, useOverlayBehavior } from '../hooks/useBackToClose'
 import { formatDue } from '../utils/dates'
+import { getCalibrationSuggestion } from '../utils/durationCalibration'
 import { parseQuickAddText } from '../utils/parseQuickAdd'
 import { normalizeShare } from '../utils/spaceModel'
 import { readJSON, removeKey, STORAGE_KEYS, writeJSON } from '../utils/storage'
@@ -103,6 +104,7 @@ export default function QuickAddSheet({
   )
   const [shareSheetOpen, setShareSheetOpen] = useState(false)
   const [dismissedSuggestions, setDismissedSuggestions] = useState(() => ({}))
+  const [dismissedCalibration, setDismissedCalibration] = useState(false)
 
   const inputRef = useRef(null)
   const titleId = useId()
@@ -470,6 +472,32 @@ export default function QuickAddSheet({
                     </button>
                   ))}
                 </div>
+                {(() => {
+                  if (dismissedCalibration) return null
+                  const cal = getCalibrationSuggestion({
+                    course: draft.course || suggestions.courseSuggestion || '',
+                    category: 'task',
+                    currentEstimate: effectiveEstimatedMinutes,
+                  })
+                  if (!cal) return null
+                  return (
+                    <div className="calibration-suggest-row">
+                      <span className="calibration-suggest-text">
+                        {cal.message}
+                      </span>
+                      <button
+                        type="button"
+                        className="suggest-chip suggest-chip-accent"
+                        onClick={() => {
+                          update({ estimatedMinutes: cal.suggestedMinutes, manualDuration: true })
+                          setDismissedCalibration(true)
+                        }}
+                      >
+                        Apply ~{cal.suggestedMinutes}m
+                      </button>
+                    </div>
+                  )
+                })()}
               </fieldset>
 
               <fieldset className="option-group">

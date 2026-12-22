@@ -72,10 +72,11 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        importScripts: ['/sw-sync.js'],
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,
         // Intentionally NO runtimeCaching for Neon Auth / Data API responses:
-        // personal task data is cached only in the app's own localStorage, never in a shared SW cache.
+        // personal task data is cached only in the app's own localStorage/IndexedDB, never in a shared SW cache.
       },
     }),
   ],
