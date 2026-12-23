@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import {
   BookIcon,
   BrandMarkIcon,
@@ -57,6 +57,29 @@ const PREVIEW_TABS = [
   { id: 'planner', label: 'My Planner', Icon: CalendarIcon },
   { id: 'hub', label: 'Hub', Icon: UsersIcon },
 ]
+
+const DEVICE_TABS = [
+  { id: 'desktop', label: 'Desktop' },
+  { id: 'android', label: 'Android' },
+  { id: 'iphone', label: 'iPhone' },
+]
+
+/* ---------- Deterministic parallax starfield generator (Night theme only) ---------- */
+
+function generateStarShadows(count, seed, maxSize = 2000, color = '#FFF') {
+  let s = seed >>> 0
+  const nextRand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+  const shadows = []
+  for (let i = 0; i < count; i += 1) {
+    const x = Math.floor(nextRand() * maxSize)
+    const y = Math.floor(nextRand() * maxSize)
+    shadows.push(`${x}px ${y}px ${color}`)
+  }
+  return shadows.join(', ')
+}
 
 /* ---------- Read-only sample data (never real user data) ---------- */
 
@@ -121,7 +144,31 @@ function readInitialTheme(propTheme) {
   return 'sage'
 }
 
-/* ---------- Compact theme switcher pill ---------- */
+function defaultDeviceFor(platform) {
+  if (platform === 'ios') return 'iphone'
+  if (platform === 'android') return 'android'
+  return 'desktop'
+}
+
+/* ---------- Compact theme switcher pill & GitHub mark ---------- */
+
+function GitHubIcon() {
+  return (
+    <svg
+      className="ui-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.85"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+      <path d="M9 18c-4.51 2-5-2-7-2" />
+    </svg>
+  )
+}
 
 function ThemeDotsPill({ activeTheme, onSelectTheme }) {
   return (
@@ -373,7 +420,8 @@ function PreviewHub() {
  * Public Landing, Device-Aware PWA Install Guide & Releases View (WBS 3.5.2).
  * - `isModal === false`: unauthenticated first-visit landing page (never interrupts returning signed-in users).
  * - `isModal === true`: `popstate`-hooked About / Install / Releases dialog reachable anytime from Settings or footer.
- * - Uses low-glare tinted surfaces derived from `tokens.css` plus a live theme switcher pill (`Sage`, `Slate`, `Sand`, `Night`).
+ * - Features a deterministic parallax starfield on `data-theme="night"`, scalable Desktop/Android/iPhone
+ *   interactive previews, compact Privacy Pledge strip, collapsible changelog, and theme-matched `.btn-bubble` CTAs.
  */
 export default function WelcomeLandingView({
   isModal = false,
@@ -392,17 +440,30 @@ export default function WelcomeLandingView({
   const [installTab, setInstallTab] = useState(() => platform || 'android')
   const [installing, setInstalling] = useState(false)
   const [previewTab, setPreviewTab] = useState('today')
+  const [deviceMode, setDeviceMode] = useState(() => defaultDeviceFor(platform))
+  const [changelogOpen, setChangelogOpen] = useState(false)
   const [localTheme, setLocalTheme] = useState(() => readInitialTheme(theme))
   const activeTheme =
     theme && THEME_OPTIONS.some((t) => t.id === theme) ? theme : localTheme
 
+  // Deterministic star coordinates (no giant static CSS blocks).
+  const starLayers = useMemo(
+    () => ({
+      s1: generateStarShadows(220, 101, 2000, 'rgba(232, 240, 235, 0.85)'),
+      s2: generateStarShadows(100, 202, 2000, 'rgba(195, 224, 205, 0.72)'),
+      s3: generateStarShadows(45, 303, 2000, 'rgba(168, 220, 182, 0.65)'),
+    }),
+    [],
+  )
+
   const titleId = useId()
   const previewPanelId = useId()
+  const changelogId = useId()
   const primaryBtnRef = useRef(null)
   const heroRef = useRef(null)
   const installRef = useRef(null)
   const privacyRef = useRef(null)
-  const releasesRef = useRef(null)
+  const footerRef = useRef(null)
 
   const overlayKey = 'welcome-about-guide'
   const requestClose = useBackToClose(isModal, onClose, overlayKey)
@@ -442,15 +503,6 @@ export default function WelcomeLandingView({
     }
   }
 
-  const handleTopInstall = () => {
-    if (canPromptInstall) {
-      handlePromptInstall()
-      return
-    }
-    setInstallTab(platform || 'android')
-    scrollToSection(installRef)
-  }
-
   const handleGetStarted = () => {
     if (isModal) onClose?.()
     onGetStarted?.()
@@ -469,10 +521,21 @@ export default function WelcomeLandingView({
     }
   }
 
+  const handleOpenChangelogFromFooter = () => {
+    setChangelogOpen(true)
+    scrollToSection(footerRef)
+  }
+
   const detectedPlatformLabel =
     platform === 'ios' ? 'iOS' : platform === 'android' ? 'Android' : 'Desktop'
 
   const activePreview = PREVIEW_TABS.find((tab) => tab.id === previewTab) ?? PREVIEW_TABS[0]
+
+  const renderSampleScreen = () => {
+    if (previewTab === 'planner') return <PreviewPlanner />
+    if (previewTab === 'hub') return <PreviewHub />
+    return <PreviewToday />
+  }
 
   const content = (
     <>
@@ -501,7 +564,7 @@ export default function WelcomeLandingView({
               <button
                 ref={!isModal ? primaryBtnRef : undefined}
                 type="button"
-                className="btn btn-primary wl-cta-btn"
+                className="btn btn-primary btn-bubble wl-cta-btn"
                 onClick={handleGetStarted}
               >
                 Sign in / Get started
@@ -509,7 +572,7 @@ export default function WelcomeLandingView({
             )}
             <button
               type="button"
-              className={`btn ${canUseCloud ? 'btn-secondary' : 'btn-primary'} wl-cta-btn`}
+              className={`btn ${canUseCloud ? 'btn-secondary' : 'btn-primary btn-bubble'} wl-cta-btn`}
               onClick={handleContinueOffline}
             >
               Continue offline
@@ -521,7 +584,7 @@ export default function WelcomeLandingView({
         </p>
       </section>
 
-      {/* 3. Interactive "Peek Inside Huddle" Preview */}
+      {/* 3. Interactive "See what your week looks like" Preview with Device Toggle */}
       <section className="wl-section wl-section-peek" aria-labelledby={`${titleId}-peek`}>
         <div className="wl-section-head">
           <p className="wl-eyebrow">Peek inside Huddle</p>
@@ -529,72 +592,139 @@ export default function WelcomeLandingView({
             See what your week looks like
           </h2>
           <p className="wl-section-lead">
-            Tap through sample screens. Everything here is read-only example data.
+            Switch screens or preview on Desktop, Android, and iPhone. Read-only sample data.
           </p>
         </div>
 
-        <div className="segmented segmented-3 peek-tabs" role="tablist" aria-label="Sample screens">
-          {PREVIEW_TABS.map((tab) => {
-            const TabIcon = tab.Icon
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                className="segmented-btn"
-                aria-selected={previewTab === tab.id}
-                aria-controls={previewPanelId}
-                onClick={() => setPreviewTab(tab.id)}
-              >
-                <TabIcon /> {tab.label}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="peek-frame">
-          <div className="peek-windowbar" aria-hidden="true">
-            <span className="peek-window-dots">
-              <span />
-              <span />
-              <span />
-            </span>
-            <span className="peek-url">huddle.app · {activePreview.label}</span>
-            <span className="peek-sample-tag">Sample</span>
+        <div className="peek-controls">
+          <div className="segmented segmented-3 peek-tabs" role="tablist" aria-label="Sample screens">
+            {PREVIEW_TABS.map((tab) => {
+              const TabIcon = tab.Icon
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  className="segmented-btn"
+                  aria-selected={previewTab === tab.id}
+                  aria-controls={previewPanelId}
+                  onClick={() => setPreviewTab(tab.id)}
+                >
+                  <TabIcon /> {tab.label}
+                </button>
+              )
+            })}
           </div>
 
-          <div className="peek-body">
-            <div className="peek-rail" aria-hidden="true">
-              <span className="peek-rail-brand">
-                <BrandMarkIcon /> Huddle
+          <div className="segmented segmented-3 peek-device-tabs" role="group" aria-label="Preview device">
+            {DEVICE_TABS.map((dev) => (
+              <button
+                key={dev.id}
+                type="button"
+                className="segmented-btn"
+                aria-pressed={deviceMode === dev.id}
+                onClick={() => setDeviceMode(dev.id)}
+              >
+                {dev.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {deviceMode === 'desktop' ? (
+          <div className="peek-frame" key="frame-desktop">
+            <div className="peek-windowbar" aria-hidden="true">
+              <span className="peek-window-dots">
+                <span />
+                <span />
+                <span />
               </span>
-              <span className="peek-rail-add">+ Add</span>
-              {PREVIEW_TABS.map((tab) => {
-                const RailIcon = tab.Icon
-                return (
-                  <span
-                    key={tab.id}
-                    className={`peek-rail-item${previewTab === tab.id ? ' is-active' : ''}`}
-                  >
-                    <RailIcon /> {tab.label}
-                  </span>
-                )
-              })}
+              <span className="peek-url">huddle.app · {activePreview.label}</span>
+              <span className="peek-sample-tag">Sample</span>
             </div>
+
+            <div className="peek-body">
+              <div className="peek-rail" aria-hidden="true">
+                <span className="peek-rail-brand">
+                  <BrandMarkIcon /> Huddle
+                </span>
+                <span className="peek-rail-add">+ Add</span>
+                {PREVIEW_TABS.map((tab) => {
+                  const RailIcon = tab.Icon
+                  return (
+                    <span
+                      key={tab.id}
+                      className={`peek-rail-item${previewTab === tab.id ? ' is-active' : ''}`}
+                    >
+                      <RailIcon /> {tab.label}
+                    </span>
+                  )
+                })}
+              </div>
+
+              <div
+                id={previewPanelId}
+                role="tabpanel"
+                aria-label={`Sample ${activePreview.label} screen on Desktop`}
+                className="peek-panel"
+                key={`desktop-${previewTab}`}
+              >
+                {renderSampleScreen()}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className={`peek-phone-bezel is-${deviceMode}`} key={`frame-${deviceMode}`}>
+            {deviceMode === 'iphone' ? (
+              <div className="peek-phone-notch-row" aria-hidden="true">
+                <span className="peek-phone-time">9:41</span>
+                <span className="peek-dynamic-island" />
+                <span className="peek-phone-signal">5G</span>
+              </div>
+            ) : (
+              <div className="peek-phone-notch-row" aria-hidden="true">
+                <span className="peek-phone-time">9:41</span>
+                <span className="peek-punch-hole" />
+                <span className="peek-phone-signal">LTE</span>
+              </div>
+            )}
 
             <div
               id={previewPanelId}
               role="tabpanel"
-              aria-label={`Sample ${activePreview.label} screen`}
-              className="peek-panel"
-              key={previewTab}
+              aria-label={`Sample ${activePreview.label} screen on ${deviceMode === 'iphone' ? 'iPhone' : 'Android'}`}
+              className="peek-phone-screen"
+              key={`${deviceMode}-${previewTab}`}
             >
-              {previewTab === 'today' && <PreviewToday />}
-              {previewTab === 'planner' && <PreviewPlanner />}
-              {previewTab === 'hub' && <PreviewHub />}
+              {renderSampleScreen()}
+            </div>
+
+            <div className="peek-phone-bottom-nav" aria-label="Sample mobile navigation">
+              {PREVIEW_TABS.map((tab) => {
+                const NavIcon = tab.Icon
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`peek-phone-nav-btn${previewTab === tab.id ? ' is-active' : ''}`}
+                    onClick={() => setPreviewTab(tab.id)}
+                  >
+                    <NavIcon />
+                    <span>{tab.label}</span>
+                  </button>
+                )
+              })}
+              <span className="peek-phone-nav-add" aria-hidden="true">
+                <span className="peek-phone-add-pill">+</span>
+                <span>Add</span>
+              </span>
+            </div>
+
+            <div className="peek-gesture-wrap" aria-hidden="true">
+              <span className={deviceMode === 'iphone' ? 'peek-home-indicator' : 'peek-gesture-pill'} />
             </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* 4. Feature Cards with Mini Visual Strips */}
@@ -689,7 +819,7 @@ export default function WelcomeLandingView({
         </div>
       </section>
 
-      {/* 5. Device-Aware Install Card (2-col on desktop) */}
+      {/* 5. Device-Aware Install Card (2-Column Split on Desktop) */}
       <section
         ref={installRef}
         className="wl-install-card wl-anchor"
@@ -704,12 +834,12 @@ export default function WelcomeLandingView({
           {isInstalled ? (
             <div className="wl-installed-note" role="status">
               <CheckIcon />
-              <span>Installed on this device — your planner is cached for offline use.</span>
+              <span>Installed on this device — cached for offline use.</span>
             </div>
           ) : canPromptInstall ? (
             <button
               type="button"
-              className="btn btn-primary wl-install-btn"
+              className="btn btn-primary btn-bubble wl-install-btn"
               onClick={handlePromptInstall}
               disabled={installing}
             >
@@ -720,8 +850,8 @@ export default function WelcomeLandingView({
           )}
 
           <p className="wl-install-note">
-            Huddle is a fast, offline-ready Progressive Web App. It updates itself over HTTPS — no app store
-            and no <code>.apk</code> downloads.
+            Fast, offline-ready Progressive Web App that updates over HTTPS — no app store and no{' '}
+            <code>.apk</code> downloads.
           </p>
         </div>
 
@@ -751,10 +881,11 @@ export default function WelcomeLandingView({
                   Tap <strong>Install Huddle App</strong>, or open the menu (<strong>⋮</strong>) and choose{' '}
                   <strong>Install app</strong> / <strong>Add to Home screen</strong>.
                 </li>
-                <li>Launch Huddle from your home screen — Back gestures and offline mode work natively.</li>
+                <li>Launch from your home screen — Back gestures and offline mode work natively.</li>
               </ol>
               <p className="wl-tip">
-                <strong>Tip:</strong> If opened from Messenger/Facebook, tap ⋮ → Open in Chrome first.
+                <strong>Tip:</strong> Opened from Messenger/Facebook? Tap ⋮ → Open in Chrome first, then
+                Install app.
               </p>
             </>
           )}
@@ -768,7 +899,7 @@ export default function WelcomeLandingView({
                 Tap <strong>Share</strong> <IosShareIcon /> in Safari’s toolbar.
               </li>
               <li>
-                Choose <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
+                Tap <strong>Add to Home Screen</strong>, then tap <strong>Add</strong>.
               </li>
             </ol>
           )}
@@ -791,93 +922,128 @@ export default function WelcomeLandingView({
         </div>
       </section>
 
-      {/* 6. Privacy Pledge + Releases */}
-      <div className="wl-info-grid">
-        <section
-          ref={privacyRef}
-          className="wl-info-card wl-anchor"
-          aria-labelledby={`${titleId}-privacy`}
-        >
-          <p className="wl-eyebrow wl-eyebrow-left">Privacy pledge</p>
-          <h2 id={`${titleId}-privacy`} className="wl-info-title">
-            Your plans stay yours
-          </h2>
-          <ul className="wl-pledge-list">
-            <li className="wl-pledge-item">
-              <span className="wl-pledge-icon" aria-hidden="true">
-                <LockIcon />
-              </span>
-              <span>Every task starts Private. You choose what to share, one item at a time.</span>
-            </li>
-            <li className="wl-pledge-item">
-              <span className="wl-pledge-icon" aria-hidden="true">
-                <ClockIcon />
-              </span>
-              <span>Busy Only blocks hide titles, courses, and notes — enforced in the database, not just the app.</span>
-            </li>
-            <li className="wl-pledge-item">
-              <span className="wl-pledge-icon" aria-hidden="true">
-                <UsersIcon />
-              </span>
-              <span>Space Admins never see your private items or pasted messages.</span>
-            </li>
-          </ul>
-        </section>
+      {/* 6. Compact Inline Privacy Pledge Row */}
+      <section ref={privacyRef} className="wl-pledge-strip wl-anchor" aria-label="Privacy pledge">
+        <div className="wl-pledge-inline-item">
+          <LockIcon />
+          <span>Every task starts Private by default.</span>
+        </div>
+        <div className="wl-pledge-inline-item">
+          <ClockIcon />
+          <span>Busy Only hides titles & rooms via RLS.</span>
+        </div>
+        <div className="wl-pledge-inline-item">
+          <UsersIcon />
+          <span>Admins never see your private items.</span>
+        </div>
+      </section>
 
-        <section
-          ref={releasesRef}
-          className="wl-info-card wl-anchor"
-          aria-labelledby={`${titleId}-releases`}
-        >
-          <div className="wl-info-head">
-            <div>
-              <p className="wl-eyebrow wl-eyebrow-left">Releases & changelog</p>
-              <h2 id={`${titleId}-releases`} className="wl-info-title">
-                Current build · v{appVersion}
-              </h2>
-            </div>
-            <span className="badge badge-confirmed">
-              <CheckIcon /> PWA auto-update
-            </span>
-          </div>
-          <ul className="wl-release-list">
-            {RELEASE_NOTES.map((rel, index) => (
-              <li key={rel.version} className="wl-release-item">
-                <div className="wl-release-head">
-                  <span className="badge">v{index === 0 ? appVersion : rel.version}</span>
-                  <span className="wl-release-title">{rel.title}</span>
-                </div>
-                <p className="wl-release-body">{rel.highlights}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </div>
-
-      {/* Compact Footer */}
-      <footer className="wl-footer">
-        <p className="wl-footer-build">
-          <span className="wl-footer-brand">
-            <BrandMarkIcon /> Huddle
+      {/* 7. Editorial Creator Masthead (Colophon) */}
+      <section
+        className="wl-masthead"
+        aria-labelledby={`${titleId}-masthead`}
+      >
+        <div className="wl-masthead-main">
+          <span className="wl-masthead-monogram" aria-hidden="true">
+            DKB
           </span>
-          <span>v{appVersion}</span>
-          <span aria-hidden="true">·</span>
-          <span>PWA auto-update</span>
-        </p>
-        <nav className="wl-footer-links" aria-label="Landing page sections">
-          <button type="button" className="wl-footer-link" onClick={() => scrollToSection(heroRef)}>
-            About
+          <div className="wl-masthead-copy">
+            <p className="wl-masthead-eyebrow">Designed & Built By</p>
+            <div className="wl-masthead-identity">
+              <h2 id={`${titleId}-masthead`} className="wl-masthead-name">
+                Dirk Kenji Balili
+              </h2>
+              <span className="wl-masthead-role">Lead Developer · Product & UI</span>
+            </div>
+            <p className="wl-masthead-note">
+              Built calm and free for students & friend groups — private by default, zero ads.
+            </p>
+          </div>
+        </div>
+
+        <div className="wl-masthead-pills">
+          <a
+            href="https://github.com/kenj-1/huddle"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="wl-masthead-pill wl-masthead-link"
+          >
+            <GitHubIcon />
+            <span>GitHub (kenj-1/huddle)</span>
+          </a>
+          <span className="wl-masthead-pill" aria-label={`Build version ${appVersion}`}>
+            <BrandMarkIcon />
+            <span>v{appVersion}</span>
+          </span>
+          <button
+            type="button"
+            className="wl-masthead-pill wl-masthead-btn"
+            aria-expanded={changelogOpen}
+            aria-controls={changelogId}
+            onClick={() => {
+              setChangelogOpen((prev) => !prev)
+              if (!changelogOpen) handleOpenChangelogFromFooter()
+            }}
+          >
+            <span>{changelogOpen ? 'Hide changelog' : 'View changelog'}</span>
           </button>
-          <button type="button" className="wl-footer-link" onClick={() => scrollToSection(privacyRef)}>
-            Privacy Pledge
-          </button>
-          <button type="button" className="wl-footer-link" onClick={() => scrollToSection(installRef)}>
-            Install Guide
-          </button>
-          <button type="button" className="wl-footer-link" onClick={() => scrollToSection(releasesRef)}>
-            Releases / Changelog
-          </button>
-        </nav>
+        </div>
+      </section>
+
+      {/* Compact Footer with On-Click Releases / Changelog */}
+      <footer ref={footerRef} className="wl-footer wl-anchor">
+        <div className="wl-footer-row">
+          <div className="wl-footer-meta">
+            <p className="wl-footer-build">
+              <span className="wl-footer-brand">
+                <BrandMarkIcon /> Huddle
+              </span>
+              <span>Current build: v{appVersion}</span>
+              <span aria-hidden="true">·</span>
+              <span>PWA auto-update</span>
+            </p>
+            <p className="wl-footer-byline">© 2026 Huddle · Dirk Kenji Balili</p>
+          </div>
+          <nav className="wl-footer-links" aria-label="Landing page sections">
+            <button type="button" className="wl-footer-link" onClick={() => scrollToSection(heroRef)}>
+              About
+            </button>
+            <button type="button" className="wl-footer-link" onClick={() => scrollToSection(privacyRef)}>
+              Privacy Pledge
+            </button>
+            <button type="button" className="wl-footer-link" onClick={() => scrollToSection(installRef)}>
+              Install Guide
+            </button>
+            <button
+              type="button"
+              className="wl-footer-link wl-footer-changelog-btn"
+              aria-expanded={changelogOpen}
+              aria-controls={changelogId}
+              onClick={() => {
+                setChangelogOpen((prev) => !prev)
+                if (!changelogOpen) handleOpenChangelogFromFooter()
+              }}
+            >
+              {changelogOpen ? 'Hide changelog' : 'View changelog'}
+            </button>
+          </nav>
+        </div>
+
+        {changelogOpen && (
+          <div id={changelogId} className="wl-changelog-drawer" role="region" aria-label="Release changelog">
+            <ul className="wl-release-list">
+              {RELEASE_NOTES.map((rel, index) => (
+                <li key={rel.version} className="wl-release-item">
+                  <div className="wl-release-head">
+                    <span className="badge">v{index === 0 ? appVersion : rel.version}</span>
+                    <span className="wl-release-title">{rel.title}</span>
+                  </div>
+                  <p className="wl-release-body">{rel.highlights}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </footer>
     </>
   )
@@ -926,53 +1092,48 @@ export default function WelcomeLandingView({
 
   return (
     <div className="welcome-shell">
-      {/* 1. Clean Sticky Top Bar */}
-      <header className="wl-topbar">
-        <div className="wl-topbar-inner">
-          <span className="wl-brand">
-            <span className="wl-brand-mark" aria-hidden="true">
-              <BrandMarkIcon />
-            </span>
-            <span className="wl-brand-name">Huddle</span>
-            <span className="wl-version">v{appVersion}</span>
-          </span>
+      {/* Parallax Starfield Background (visible only on Night theme) */}
+      <div className="wl-starfield" aria-hidden="true">
+        <div className="wl-stars wl-stars-1" style={{ boxShadow: starLayers.s1 }} />
+        <div className="wl-stars wl-stars-1 wl-stars-clone" style={{ boxShadow: starLayers.s1 }} />
+        <div className="wl-stars wl-stars-2" style={{ boxShadow: starLayers.s2 }} />
+        <div className="wl-stars wl-stars-2 wl-stars-clone" style={{ boxShadow: starLayers.s2 }} />
+        <div className="wl-stars wl-stars-3" style={{ boxShadow: starLayers.s3 }} />
+        <div className="wl-stars wl-stars-3 wl-stars-clone" style={{ boxShadow: starLayers.s3 }} />
+      </div>
 
-          <div className="wl-topbar-actions">
-            <ThemeDotsPill activeTheme={activeTheme} onSelectTheme={handleSelectTheme} />
-            {isInstalled ? (
-              <span className="badge badge-confirmed wl-topbar-installed">
-                <CheckIcon /> <span className="wl-label-full">Installed</span>
+      <div className="wl-foreground">
+        {/* 1. Ultra-Clean Sticky Top Bar */}
+        <header className="wl-topbar">
+          <div className="wl-topbar-inner">
+            <span className="wl-brand">
+              <span className="wl-brand-mark" aria-hidden="true">
+                <BrandMarkIcon />
               </span>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-secondary wl-topbar-btn"
-                onClick={handleTopInstall}
-                aria-label="Install Huddle App"
-              >
-                <DownloadIcon />
-                <span className="wl-label-short">Install</span>
-                <span className="wl-label-full">Install App</span>
-              </button>
-            )}
-            {canUseCloud && (
-              <button
-                type="button"
-                className="btn btn-primary wl-topbar-btn"
-                onClick={handleSignIn}
-                aria-label="Sign in or get started"
-              >
-                <span className="wl-label-short">Sign in</span>
-                <span className="wl-label-full">Sign in / Get started</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+              <span className="wl-brand-name">Huddle</span>
+              <span className="wl-version">v{appVersion}</span>
+            </span>
 
-      <main className="welcome-main" id="main">
-        {content}
-      </main>
+            <div className="wl-topbar-actions">
+              <ThemeDotsPill activeTheme={activeTheme} onSelectTheme={handleSelectTheme} />
+              {canUseCloud && (
+                <button
+                  type="button"
+                  className="btn btn-primary wl-topbar-btn"
+                  onClick={handleSignIn}
+                  aria-label="Sign in"
+                >
+                  Sign in
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="welcome-main" id="main">
+          {content}
+        </main>
+      </div>
     </div>
   )
 }
