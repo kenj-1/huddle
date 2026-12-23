@@ -1656,6 +1656,10 @@ export default function App() {
           user={null}
           appVersion={appVersion}
           canUseCloud={isNeonConfigured()}
+          theme={profile.theme}
+          onThemeChange={(nextTheme) =>
+            setProfile((current) => normalizeProfile({ ...current, theme: nextTheme }))
+          }
           onGetStarted={() => setAuthModal('signup')}
           onSignIn={() => setAuthModal('signin')}
           onContinueOffline={handleContinueLocal}
@@ -2172,6 +2176,10 @@ export default function App() {
           user={user}
           appVersion={appVersion}
           canUseCloud={isNeonConfigured()}
+          theme={profile.theme}
+          onThemeChange={(nextTheme) =>
+            setProfile((current) => normalizeProfile({ ...current, theme: nextTheme }))
+          }
           onGetStarted={() => setAuthModal('signup')}
           onSignIn={() => setAuthModal('signin')}
           onContinueOffline={handleContinueLocal}
